@@ -816,6 +816,20 @@ async function setupMessaging(usersId, leadsId) {
       ...created(),
     ],
   });
+  // Dispositivos con notificaciones push activadas (uno por navegador/app instalada)
+  await upsertCollection({
+    name: "push_subs", type: "base", ...none,
+    fields: [
+      { name: "user", type: "relation", collectionId: usersId, maxSelect: 1, cascadeDelete: true, required: true },
+      { name: "endpoint", type: "text", required: true, max: 1000 },
+      { name: "keys", type: "json", maxSize: 2000 },
+      { name: "device", type: "text", max: 120 },
+      { name: "prefs", type: "json", maxSize: 2000 },
+      { name: "fails", type: "number" },
+      ...created(),
+    ],
+    indexes: ["CREATE UNIQUE INDEX idx_push_endpoint ON push_subs (endpoint)", "CREATE INDEX idx_push_user ON push_subs (user)"],
+  });
   // Testimonios de egresados que el agente manda cuando encajan con el contacto.
   // Los archivos se sirven por URL (WhatsApp los descarga desde /pb/api/files/...).
   await upsertCollection({

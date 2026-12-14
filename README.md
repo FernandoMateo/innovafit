@@ -165,3 +165,17 @@ journalctl -u innovafit-deploy -n 50       # últimos despliegues
   - *avance* al 50 % y al 100 % de un curso.
   - *acreditado*: felicitación con pedido de referidos.
   - Si la ventana de 24 h está abierta, el mensaje lo escribe la IA. Si no, va por plantilla: la de pago o la nueva `innovafit_acompanamiento` (hay que crearla en Avisos).
+
+### App instalable y notificaciones push
+
+- **Instalar:** el panel es una PWA (`/admin.webmanifest`, íconos en `/assets/app/`). Se instala desde el menú **App y avisos**:
+  - Android y computadora: botón "Instalar la app", o desde el menú de Chrome o Edge.
+  - iPhone y iPad: en Safari, Compartir → Agregar a pantalla de inicio.
+  - La app abre en la bandeja.
+- **Notificaciones push** (`lib/msg/push.js`, Web Push con VAPID, sin servicios externos):
+  - Las llaves VAPID se generan solas y se guardan en `msg_settings.vapid`.
+  - Cada dispositivo se guarda en `push_subs` con sus preferencias por tipo: mensaje, mensaje_ia, asesor, lead, seguimiento, tarea y sistema.
+  - Todo lo que pasa por `notifyTeam` se manda también como push.
+  - Otros avisos: cuando te asignan una tarea o una conversación.
+  - El service worker (`/sw.js`, con alcance `/admin`) muestra el aviso aunque la app esté cerrada, abre la charla al tocarlo y pone el número de no leídos en el ícono.
+- En iPhone y iPad los avisos solo funcionan con la app instalada (iOS 16.4 o más nuevo).

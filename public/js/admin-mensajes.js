@@ -77,7 +77,7 @@
     S.me = await get("/me");
     view.innerHTML = `
       <div class="head"><div><span class="eyebrow">${S.tab === "pipeline" ? "Leads creados desde las charlas y la landing" : "WhatsApp e Instagram"}</span><h1>${S.tab === "pipeline" ? "Pipeline" : "Mensajes"}</h1></div>
-        <div class="actions"><span class="mx-live" id="mxLive"><i></i><span>Conectando…</span></span></div></div>
+        <div class="actions">${"Notification" in window && Notification.permission !== "granted" ? `<button class="btn btn-ghost btn-sm" onclick="AdminApp.open()">🔔 Activar avisos</button>` : ""}<span class="mx-live" id="mxLive"><i></i><span>Conectando…</span></span></div></div>
       <nav class="mx-tabs">${TABS.filter((t) => isAdmin() || ["bandeja", "pipeline"].includes(t[0])).map(([k, l]) => `<a href="#/mensajes/${k}" class="${k === S.tab ? "on" : ""}">${l}</a>`).join("")}</nav>
       <div id="mxBody"></div>`;
     const body = $("mxBody");

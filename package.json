@@ -16,6 +16,7 @@
   "dependencies": {
     "express": "^5.1.0",
     "mammoth": "^1.13.1",
-    "unpdf": "^1.9.1"
+    "unpdf": "^1.9.1",
+    "web-push": "^3.6.7"
   }
 }

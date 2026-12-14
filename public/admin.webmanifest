@@ -1,0 +1,22 @@
+{
+  "id": "/admin",
+  "name": "InnovaFit · Panel",
+  "short_name": "InnovaFit",
+  "description": "Mensajes, pipeline, tareas y seguimiento del equipo de InnovaFit.",
+  "lang": "es-MX",
+  "start_url": "/admin#/mensajes/bandeja",
+  "scope": "/admin",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07070a",
+  "theme_color": "#07070a",
+  "icons": [
+    { "src": "/assets/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/app/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Bandeja", "url": "/admin#/mensajes/bandeja", "icons": [{ "src": "/assets/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Pipeline", "url": "/admin#/pipeline", "icons": [{ "src": "/assets/app/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

@@ -6,7 +6,13 @@
 <title>Admin InnovaFit</title>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#07070a">
-<link rel="icon" href="/assets/innovafit-logo.png">
+<link rel="icon" href="/assets/app/icon-192.png">
+<link rel="manifest" href="/admin.webmanifest">
+<link rel="apple-touch-icon" href="/assets/app/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="InnovaFit">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Manrope:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -442,6 +448,7 @@
     </div>
     <div class="grow"></div>
     <div class="me-card"><div class="avatar" id="meAv"></div><div><b id="meName"></b><small id="me"></small></div></div>
+    <a href="#" id="appLink" title="Instalar la app y activar avisos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg><span>App y avisos</span><i class="sys-dot" hidden></i></a>
     <a href="/" target="_blank"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h5"/></svg><span>Ver sitio</span></a>
     <a href="#" id="logout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>Salir</span></a>
   </nav>
@@ -457,5 +464,6 @@
 <script src="/js/admin-promo.js"></script>
 <script src="/js/admin-mensajes.js"></script>
 <script src="/js/admin.js"></script>
+<script src="/js/admin-app.js"></script>
 </body>
 </html>
