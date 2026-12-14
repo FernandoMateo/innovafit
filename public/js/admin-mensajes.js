@@ -401,8 +401,8 @@
         </div>
         <div class="card mx-card"><h3><span class="ic">🗣️</span>Voz</h3><p class="sub">Notas de voz de WhatsApp con una voz femenina mexicana natural. Necesita la clave de ElevenLabs (o de OpenAI) en Conexión.</p>
           <label class="field"><span>Responder con audio</span><select class="input" data-k="voice.mode">${[["off", "Nunca (solo texto)"], ["mirror", "Cuando el contacto manda un audio"], ["always", "Siempre"]].map(([v, l]) => `<option value="${v}"${c.voice.mode === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
-          <label class="field"><span>Voz</span><select class="input" data-k="voice.voiceId">${voices.map((v) => `<option value="${v.id}"${c.voice.voiceId === v.id ? " selected" : ""}>${esc(v.name)}</option>`).join("")}${voices.some((v) => v.id === c.voice.voiceId) ? "" : `<option value="${esc(c.voice.voiceId)}" selected>Otra (${esc(c.voice.voiceId)})</option>`}</select></label>
-          <button class="btn btn-ghost btn-sm" id="agHear">▶️ Escuchar la voz</button>
+          <div class="mx-voice-now"><span class="muted" style="font-size:12.5px">Voz elegida</span><b id="agVoiceName">${esc(c.voice.voiceName || (voices.find((v) => v.id === c.voice.voiceId) || {name: c.voice.voiceId}).name.split(" · ")[0])}</b></div>
+          <div class="mx-row" style="flex-wrap:wrap"><button class="btn btn-primary btn-sm" id="agVoices">🎧 Ver y escuchar voces</button><button class="btn btn-ghost btn-sm" id="agHear">▶️ Probar con una frase</button></div>
           <p class="hint" style="margin:8px 0 0">Si la respuesta tiene un link, además del audio manda el texto para que puedan tocarlo.</p>
         </div>
         <div class="card mx-card"><h3><span class="ic">💬</span>Cómo habla</h3><p class="sub">Su nombre y su tono con los contactos.</p>
@@ -529,6 +529,11 @@
         ask(text, true);
       }catch(err){ meta.innerHTML = `<span class="err">${esc(errMsg(err))}</span>`; }
     };
+    $("agVoices").onclick = () => voicePicker(c.voice.voiceId, async (v) => {
+      c.voice.voiceId = v.id; c.voice.voiceName = v.name;
+      $("agVoiceName").textContent = v.name;
+      try{ c = await put("/agent", c); $("agBar").classList.remove("show"); ok("Voz elegida: " + v.name, "El agente ya habla con esta voz."); }catch(err){ dirty(); fail(err); }
+    });
     $("agHear").onclick = (e) => busy(e.currentTarget, async () => {
       try{
         const r = await post("/agent/voice-sample", {voice: c.voice});
@@ -996,6 +1001,74 @@
     u.lang = (u.voice && u.voice.lang) || "es-MX";
     u.rate = 1.05;
     speechSynthesis.speak(u);
+  }
+
+  /* ---------- Explorador de voces ---------- */
+  function voicePicker(current, onPick){
+    const f = {accent: "mexican", gender: "female", age: "", q: "", page: 0};
+    let list = [];
+    const GEN = {female: "Mujer", male: "Hombre", neutral: "Neutra"};
+    K().openModal(`<h2>Voces</h2><p class="muted" style="margin-top:-6px">Tocá ▶️ para escuchar cada una y elegí la que más te guste.</p>
+      <div class="mx-vfil">
+        <select class="input" id="vfAccent"><option value="mexican">🇲🇽 Acento mexicano</option><option value="all">Todo el español</option></select>
+        <select class="input" id="vfGender"><option value="female">Mujer</option><option value="male">Hombre</option><option value="">Todas</option></select>
+        <select class="input" id="vfAge"><option value="">Cualquier edad</option><option value="young">Joven</option><option value="middle_aged">Adulta</option><option value="old">Mayor</option></select>
+        <input class="input" id="vfQ" placeholder="Buscar: cálida, casual, ventas…">
+      </div>
+      <div id="vfNote" class="muted" style="font-size:12.5px;margin:8px 0"></div>
+      <div id="vfList" class="mx-vlist"></div>
+      <div style="text-align:center;margin-top:10px"><button class="btn btn-ghost btn-sm" id="vfMore" hidden>Ver más voces</button></div>
+      <div class="modal-actions"><button class="btn btn-ghost" data-close>Cerrar</button></div>`, (m) => {
+      const box = m.querySelector("#vfList");
+      const paint = () => {
+        box.innerHTML = list.map((v, i) => `<div class="mx-vitem${v.id === current ? " on" : ""}">
+            <button class="mx-vplay" data-play="${i}" title="Escuchar"${v.preview ? "" : " disabled"}>▶</button>
+            <div style="flex:1;min-width:0"><b>${esc(v.name)}</b>${v.id === current ? ' <span class="badge good">En uso</span>' : ""}
+              <small>${[v.accent, GEN[v.gender], v.age].filter(Boolean).map(esc).join(" · ")}</small>
+              ${v.description ? `<p>${esc(v.description)}</p>` : ""}</div>
+            <button class="btn ${v.id === current ? "btn-ghost" : "btn-primary"} btn-sm" data-use="${i}">${v.id === current ? "Elegida" : "Usar"}</button></div>`).join("")
+          || '<p class="muted" style="text-align:center;padding:20px 0">No hay voces con esos filtros.</p>';
+      };
+      const load = async (more) => {
+        f.page = more ? f.page + 1 : 0;
+        if(!more){ list = []; box.innerHTML = '<p class="muted" style="text-align:center;padding:20px 0"><span class="spinner" style="display:inline-block;width:16px;height:16px"></span></p>'; }
+        try{
+          const r = await get("/agent/voices?" + new URLSearchParams({accent: f.accent, gender: f.gender, age: f.age, q: f.q, page: f.page}));
+          list = more ? [...list, ...r.voices] : r.voices;
+          m.querySelector("#vfNote").textContent = r.curated ? "Estas son voces mexicanas seleccionadas. Cargá la clave de ElevenLabs en Conexión para ver toda la biblioteca." : list.length + " voces" + (r.more ? " (hay más)" : "");
+          m.querySelector("#vfMore").hidden = !r.more;
+          if(r.more && list.length < 8 && f.page < 6) return load(true); // con el filtro mexicano a veces una página trae pocas
+          paint();
+        }catch(err){ box.innerHTML = `<p class="error-msg">${esc(errMsg(err))}</p>`; }
+      };
+      let tq;
+      m.querySelector("#vfAccent").onchange = (e) => { f.accent = e.target.value; load(); };
+      m.querySelector("#vfGender").onchange = (e) => { f.gender = e.target.value; load(); };
+      m.querySelector("#vfAge").onchange = (e) => { f.age = e.target.value; load(); };
+      m.querySelector("#vfQ").oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { f.q = e.target.value.trim(); load(); }, 450); };
+      m.querySelector("#vfMore").onclick = () => load(true);
+      let playing = null;
+      box.onclick = (e) => {
+        const p = e.target.closest("[data-play]"), u = e.target.closest("[data-use]");
+        if(p){
+          const v = list[+p.dataset.play];
+          stopVoice();
+          box.querySelectorAll(".mx-vplay.on").forEach((b) => { b.classList.remove("on"); b.textContent = "▶"; });
+          if(playing === p){ playing = null; return; }
+          p.classList.add("on"); p.textContent = "…"; playing = p;
+          const reset = () => { p.classList.remove("on"); p.textContent = "▶"; if(playing === p) playing = null; };
+          const a = player = new Audio(v.play || v.preview);
+          a.onended = reset;
+          a.onplaying = () => { p.textContent = "■"; };
+          a.play().catch(() => { reset(); if(player === a) fail("No se pudo reproducir la muestra."); });
+        }
+        if(u){
+          const v = list[+u.dataset.use];
+          stopVoice(); current = v.id; paint(); onPick(v);
+        }
+      };
+      load();
+    }, true);
   }
 
   /* ---------- Cerebro (documentos) ---------- */
