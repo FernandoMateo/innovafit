@@ -58,7 +58,10 @@
     S.timers.forEach(clearInterval);
     S.timers = [];
     S.cur = null;
-    if(S.rec){ S.rec._cancel = true; try{ S.rec.stop(); }catch{} S.rec = null; }
+    for(const k of Object.keys(TS)) if(TS[k].rec){ TS[k].rec.cancel(); TS[k].rec = null; }
+    if(S.chatRec){ S.chatRec.cancel(); S.chatRec = null; }
+    if(S.agRec){ S.agRec.cancel(); S.agRec = null; }
+    stopVoice();
   }
 
   const TABS = [["bandeja", "Bandeja"], ["agente", "Agente IA"], ["flujos", "Flujos"], ["avisos", "Avisos"], ["clon", "Mi clon"], ["conexion", "Conexión"]];
@@ -376,7 +379,7 @@
      ===================================================== */
   const DAYS = ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
   async function renderAgent(body){
-    const {cfg} = await get("/agent");
+    const {cfg, voices = []} = await get("/agent");
     const st = await get("/status").catch(() => null);
     const hasAI = st && st.providers.some((p) => p.connected);
     let c = JSON.parse(JSON.stringify(cfg));
@@ -389,6 +392,19 @@
         ${sw("agOn", c.enabled)}
       </div>
       <div class="mx-grid">
+        <div class="card mx-card mx-train" style="grid-column:1/-1"><h3><span class="ic">🎓</span>Enseñale con audios</h3>
+          <p class="sub">Explicale como a un asesor nuevo: cómo presentar cada certificación, qué responder cuando dicen que está caro, cómo cerrar una inscripción, qué no prometer. Cada audio se transcribe y se convierte en una lección que el agente cumple con todos los contactos.</p>
+          ${teachCard("agent")}
+          <h4 class="eyebrow" style="margin:18px 0 8px">📄 Documentos que consulta</h4>
+          <div id="agDocs" class="mx-list-mini"></div>
+          <div class="mx-rec" style="margin-top:8px"><label class="btn btn-ghost btn-sm" style="cursor:pointer">📄 Subir PDF o Word<input type="file" id="agDocFile" accept=".pdf,.docx,.txt,.md" hidden multiple></label><span class="muted" id="agDocState" style="font-size:13px"></span></div>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">🗣️</span>Voz</h3><p class="sub">Notas de voz de WhatsApp con una voz femenina mexicana natural. Necesita la clave de ElevenLabs (o de OpenAI) en Conexión.</p>
+          <label class="field"><span>Responder con audio</span><select class="input" data-k="voice.mode">${[["off", "Nunca (solo texto)"], ["mirror", "Cuando el contacto manda un audio"], ["always", "Siempre"]].map(([v, l]) => `<option value="${v}"${c.voice.mode === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field"><span>Voz</span><select class="input" data-k="voice.voiceId">${voices.map((v) => `<option value="${v.id}"${c.voice.voiceId === v.id ? " selected" : ""}>${esc(v.name)}</option>`).join("")}${voices.some((v) => v.id === c.voice.voiceId) ? "" : `<option value="${esc(c.voice.voiceId)}" selected>Otra (${esc(c.voice.voiceId)})</option>`}</select></label>
+          <button class="btn btn-ghost btn-sm" id="agHear">▶️ Escuchar la voz</button>
+          <p class="hint" style="margin:8px 0 0">Si la respuesta tiene un link, además del audio manda el texto para que puedan tocarlo.</p>
+        </div>
         <div class="card mx-card"><h3><span class="ic">💬</span>Cómo habla</h3><p class="sub">Su nombre y su tono con los contactos.</p>
           <label class="field"><span>Se presenta como</span><input class="input" data-k="name" value="${esc(c.name)}"></label>
           <div class="mx-row"><label class="field"><span>Tono</span><select class="input" data-k="tone">${[["cercano", "Cercano"], ["profesional", "Profesional"], ["formal", "Formal (usted)"], ["motivador", "Motivador"]].map(([v, l]) => `<option value="${v}"${c.tone === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -422,9 +438,9 @@
           <div class="mx-opt"><div><b>Acciones</b><small>Registrar leads de promo (con correo), anotar el interés, etiquetar, avisar al equipo y derivar.</small></div>${sw("agTools", c.tools, 1)}</div>
           <div class="mx-opt"><div><b>Avisos al equipo</b><small>Campana del panel y notificación al celular (ntfy) por cada mensaje nuevo.</small></div>${sw("agNotify", c.notify, 1)}</div>
         </div>
-        <div class="card mx-card"><h3><span class="ic">🧪</span>Probalo</h3><p class="sub">Escribí como si fueras un contacto. No se manda ni se guarda nada; usa los cambios sin guardar.</p>
-          <div class="mx-phone"><div class="scr" id="agScr"><div class="mx-empty" style="padding:20px">Ej: “Hola, ¿cuánto cuesta la certificación de entrenador personal?”</div></div></div>
-          <div class="mx-row" style="margin-top:10px"><input class="input" id="agTry" placeholder="Mensaje de prueba" style="flex:1"><button class="btn btn-primary btn-sm" id="agGo">Probar</button></div>
+        <div class="card mx-card"><h3><span class="ic">🧪</span>Probalo</h3><p class="sub">Escribí o mandá un audio como si fueras un contacto. No se manda ni se guarda nada; usa los cambios sin guardar. Así le llegarían las respuestas al cliente.</p>
+          <div class="mx-phone"><div class="scr" id="agScr"><div class="mx-empty" style="padding:20px">Ej: “Hola, ¿cuánto cuesta la certificación de entrenador personal?” o tocá 🎙️ y preguntalo con tu voz.</div></div></div>
+          <div class="mx-row mx-clin" style="margin-top:10px"><button class="btn btn-ghost btn-sm mx-mic" id="agMic" title="Tocá para grabar y otra vez para mandar">🎙️</button><input class="input" id="agTry" placeholder="Mensaje de prueba" style="flex:1"><button class="btn btn-primary btn-sm" id="agGo">Probar</button></div>
         </div>
       </div>
       <div class="mx-savebar" id="agBar"><span>Tenés cambios sin guardar.</span><button class="btn btn-primary btn-sm" id="agSave">Guardar</button></div>`;
@@ -457,22 +473,94 @@
     $("agSave").onclick = (e) => busy(e.currentTarget, async () => {
       try{ c = await put("/agent", c); $("agBar").classList.remove("show"); ok("Guardado", "El agente ya usa las reglas nuevas."); }catch(err){ fail(err); }
     });
+    // probador: texto o audio; si el agente respondería con voz, se ve y se escucha la nota de voz
+    const scr = $("agScr");
+    const history = [];
+    const bubbleIn = (r) => {
+      if(!r.reply){ scr.insertAdjacentHTML("beforeend", `<div class="mx-b in"><i class='muted'>(no respondería)</i></div>`); return; }
+      const meta = `<span class="meta">${esc(r.provider || "")}${r.voiceEngine ? " · voz " + esc(r.voiceEngine) : ""}</span>`;
+      if(r.voice){
+        scr.insertAdjacentHTML("beforeend", `<div class="mx-b in mx-vn"><audio controls src="${r.audio ? "data:" + (r.audioMime || "audio/mpeg") + ";base64," + r.audio : ""}"></audio>
+          ${r.audio ? "" : `<small class="err">${esc(r.voiceError || "No se pudo generar el audio.")}</small>`}
+          <details><summary class="muted">Lo que dice</summary>${esc(r.reply)}</details>${meta}</div>`);
+        if(r.audio){ stopVoice(); player = scr.lastElementChild.querySelector("audio"); player.play().catch(() => {}); }
+        if(r.alsoText) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(r.alsoText)}</div>`);
+      }else scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(r.reply)}${meta}</div>`);
+      history.push({role: "assistant", content: r.reply});
+    };
+    const ask = (text, heardAudio) => busy($("agGo"), async () => {
+      const wait = document.createElement("div");
+      wait.className = "mx-b in"; wait.innerHTML = '<span class="spinner" style="display:inline-block;width:14px;height:14px"></span>';
+      scr.appendChild(wait); scr.scrollTop = scr.scrollHeight;
+      try{
+        const r = await post("/agent/test", {text, cfg: c, audio: !!heardAudio, history: history.slice(-10)});
+        wait.remove();
+        history.push({role: "user", content: text});
+        bubbleIn(r);
+      }catch(err){ wait.innerHTML = `<span class="err">${esc(errMsg(err))}</span>`; }
+      scr.scrollTop = scr.scrollHeight;
+    });
     const tryIt = () => {
       const text = $("agTry").value.trim(); if(!text) return;
-      const scr = $("agScr");
       scr.querySelector(".mx-empty")?.remove();
       scr.insertAdjacentHTML("beforeend", `<div class="mx-b out" style="align-self:flex-end">${esc(text)}</div>`);
       $("agTry").value = "";
-      busy($("agGo"), async () => {
-        try{
-          const r = await post("/agent/test", {text, cfg: c});
-          scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${r.reply ? esc(r.reply) : "<i class='muted'>(no respondería)</i>"}<span class="meta">${esc(r.provider || "")}</span></div>`);
-        }catch(err){ scr.insertAdjacentHTML("beforeend", `<div class="mx-b in"><span class="err">${esc(errMsg(err))}</span></div>`); }
-        scr.scrollTop = scr.scrollHeight;
-      });
+      ask(text, false);
     };
     $("agGo").onclick = tryIt;
     $("agTry").onkeydown = (e) => { if(e.key === "Enter") tryIt(); };
+    $("agMic").onclick = async () => {
+      if(S.agRec){ S.agRec.stop(); return; }
+      stopVoice();
+      const rec = await startRecording((s) => { $("agMic").textContent = "⏹ " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }, 180);
+      if(!rec) return;
+      S.agRec = rec; $("agMic").classList.add("on");
+      const {blob, sec} = await rec.done;
+      S.agRec = null;
+      if(!$("agMic")) return;
+      $("agMic").classList.remove("on"); $("agMic").textContent = "🎙️";
+      if(!blob || sec < 1) return;
+      scr.querySelector(".mx-empty")?.remove();
+      scr.insertAdjacentHTML("beforeend", `<div class="mx-b out mx-vn" style="align-self:flex-end"><audio controls src="${URL.createObjectURL(blob)}"></audio><span class="meta">transcribiendo…</span></div>`);
+      const meta = scr.lastElementChild.querySelector(".meta");
+      try{
+        const {text} = await upload("/agent/transcribe", blob);
+        meta.textContent = "🎤 “" + text + "”";
+        ask(text, true);
+      }catch(err){ meta.innerHTML = `<span class="err">${esc(errMsg(err))}</span>`; }
+    };
+    $("agHear").onclick = (e) => busy(e.currentTarget, async () => {
+      try{
+        const r = await post("/agent/voice-sample", {voice: c.voice});
+        stopVoice(); player = new Audio("data:" + r.mime + ";base64," + r.audio); player.play().catch(() => {});
+        ok("Voz: " + r.engine);
+      }catch(err){ fail(err); }
+    });
+
+    // entrenamiento y documentos
+    bindTraining("agent");
+    const paintAgDocs = async () => {
+      const box = $("agDocs"); if(!box) return;
+      const docs = (await get("/clone/docs").catch(() => [])).filter((d) => d.share_agent && d.active);
+      box.innerHTML = docs.map((d) => `<div><span>${d.kind === "pdf" ? "📕" : d.kind === "docx" ? "📘" : "📄"} ${esc(d.name)}<br><small>${d.chars.toLocaleString("es-MX")} caracteres</small></span><button class="btn btn-ghost btn-sm" data-unshare="${d.id}">Quitar</button></div>`).join("")
+        || '<small class="muted">Ninguno. Subí la lista de precios, el temario o las preguntas frecuentes y el agente los consulta para responder.</small>';
+      box.onclick = async (e) => {
+        const b = e.target.closest("[data-unshare]"); if(!b) return;
+        try{ await patch("/clone/docs/" + b.dataset.unshare, {share_agent: false}); ok("El agente ya no consulta ese documento", "Sigue en el Cerebro de tu clon."); paintAgDocs(); }catch(err){ fail(err); }
+      };
+    };
+    paintAgDocs();
+    $("agDocFile").onchange = async (e) => {
+      const files = [...e.target.files]; e.target.value = "";
+      for(const f of files){
+        if(f.size > 30 * 1024 * 1024){ fail(f.name + ": pesa más de 30 MB."); continue; }
+        $("agDocState").textContent = "Leyendo " + f.name + "…";
+        try{ const d = await upload("/clone/docs?agent=1", f, {"x-file-name": encodeURIComponent(f.name)}); ok("📄 " + d.name, "El agente ya lo consulta."); }
+        catch(err){ fail(f.name + ": " + errMsg(err)); }
+      }
+      $("agDocState").textContent = "";
+      paintAgDocs();
+    };
   }
 
   /* =====================================================
@@ -731,15 +819,7 @@
         <div class="card mx-card mx-train" style="grid-column:1/-1"><h3><span class="ic">🎓</span>Entrenamiento</h3>
           <p class="sub">Enseñale con audios cómo trabajás: cómo vendés cada certificación, qué responder a las objeciones, cómo validás un pago, qué te importa en los reportes. Cada audio se transcribe y se convierte en una lección que respeta siempre. Por Telegram o WhatsApp escribile <b>/entrenar</b>, mandale los audios que quieras y <b>/listo</b>; o mandá un audio que empiece con “aprendé que…”.</p>
           <div class="mx-opt" style="padding-top:0"><div><b>Modo entrenamiento</b><small>Mientras está activo, todo lo que le mandes por Telegram o WhatsApp se guarda como lección (no lo responde como charla).</small></div>${sw("trOn", d.training && d.training.on, 1)}</div>
-          <div class="mx-rec">
-            <button class="btn btn-primary" id="trRec"><span class="dot"></span><span id="trRecL">🎙️ Grabar audio</span></button>
-            <label class="btn btn-ghost" style="cursor:pointer">⬆️ Subir audio<input type="file" id="trFile" accept="audio/*,.ogg,.opus,.m4a,.mp3,.wav,.webm" hidden multiple></label>
-            <span class="muted" id="trState" style="font-size:13px"></span>
-          </div>
-          <details class="mx-teach-text"><summary>✍️ O escribilo</summary>
-            <textarea class="input" id="trText" rows="4" placeholder="Ej: Cuando alguien dice que está caro, le explico que la certificación ISSA es internacional y que tenemos pago a 6 meses sin intereses…"></textarea>
-            <button class="btn btn-ghost btn-sm" id="trTextGo" style="margin-top:8px">Enseñar</button></details>
-          <div id="trList" style="margin-top:14px"></div>
+          ${teachCard("clone")}
         </div>
         <div class="card mx-card"><h3><span class="ic">✈️</span>Telegram</h3><p class="sub">El canal principal: gratis, acepta audios y tu clon te puede escribir cuando quiera.</p><div id="clTg"></div></div>
         <div class="card mx-card"><h3><span class="ic">🟢</span>WhatsApp</h3><p class="sub">Escribile al número de InnovaFit${d.studioPhone ? " (" + esc(d.studioPhone) + ")" : ""} desde una línea tuya. Los mensajes de estos números van a tu clon, no a la bandeja.</p>
@@ -769,7 +849,12 @@
           <div class="mx-list-mini">${d.trash.map((t) => `<div><span>${esc(t.label)}<br><small>${esc(t.col)} · ${K().fmtDateTime(t.created)}</small></span><button class="btn btn-ghost btn-sm" data-rs="${t.id}">Recuperar</button></div>`).join("") || '<small class="muted">Vacía.</small>'}</div></div>
         <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">💬</span>Hablale desde acá</h3><p class="sub">La misma charla que por Telegram o WhatsApp (los mensajes de todos los canales).</p>
           <div class="mx-chat" id="clChat">${d.log.map((m) => `<div class="mx-b ${m.dir === "in" ? "out" : "in"}">${esc(m.text)}<span class="meta">${esc(m.channel)} · ${shortTime(m.created)}</span></div>`).join("") || '<div class="mx-empty">Probá: “¿cuántos leads nuevos entraron esta semana?”</div>'}</div>
-          <div class="mx-row"><input class="input" id="clMsg" placeholder="Escribile a tu clon…" style="flex:1"><button class="btn btn-primary btn-sm" id="clSend">Enviar</button></div></div>
+          <div class="mx-row mx-clin"><button class="btn btn-ghost btn-sm mx-mic" id="clMic" title="Mantené apretado o tocá para grabar un audio">🎙️</button><input class="input" id="clMsg" placeholder="Escribile o mandale un audio…" style="flex:1"><button class="btn btn-primary btn-sm" id="clSend">Enviar</button></div>
+          <label class="check" style="margin-top:8px;font-size:13px"><input type="checkbox" id="clVoice"${localStorage.getItem("mx-clone-voice") === "0" ? "" : " checked"}> Que me responda con voz ${d.cfg.voice && d.cfg.voice.voiceId ? "(tu voz de ElevenLabs)" : "(voz del navegador; con ElevenLabs suena como vos)"}</label></div>
+        <div class="card mx-card mx-brain" style="grid-column:1/-1"><h3><span class="ic">🧠</span>Cerebro</h3>
+          <p class="sub">Subí documentos PDF o Word (.docx) con todo lo que tiene que saber: precios, temarios, procesos, guiones de venta, políticas. El clon los usa como base de conocimiento. Podés editar el texto acá mismo o subir una versión nueva del archivo para reemplazarlo. También se los podés mandar por Telegram.</p>
+          <div class="mx-rec"><label class="btn btn-primary" style="cursor:pointer">📄 Subir PDF o Word<input type="file" id="brFile" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" hidden multiple></label><span class="muted" id="brState" style="font-size:13px"></span></div>
+          <div id="brList"></div></div>
       </div>
       <div class="mx-savebar" id="clBar"><span>Tenés cambios sin guardar.</span><button class="btn btn-primary btn-sm" id="clSave">Guardar</button></div>`;
 
@@ -806,131 +891,283 @@
       if(t.dataset.rm){ try{ await del("/clone/reminders/" + t.dataset.rm); renderClone(body); }catch(err){ fail(err); } }
       if(t.dataset.rs){ try{ await post("/clone/trash/" + t.dataset.rs + "/restore"); ok("Recuperado"); renderClone(body); }catch(err){ fail(err); } }
     };
+    const voiceOn = () => $("clVoice")?.checked;
+    $("clVoice").onchange = (e) => { localStorage.setItem("mx-clone-voice", e.target.checked ? "1" : "0"); if(!e.target.checked) stopVoice(); };
+    const waitBubble = (html) => {
+      chat.querySelector(".mx-empty")?.remove();
+      chat.insertAdjacentHTML("beforeend", html + `<div class="mx-b in" id="clWait"><span class="spinner" style="display:inline-block;width:14px;height:14px"></span></div>`);
+      chat.scrollTop = chat.scrollHeight;
+    };
+    const answer = (p) => p.then((r) => {
+        $("clWait").outerHTML = `<div class="mx-b in">${esc(r.reply)}<span class="meta">panel · ahora <button class="mx-say" title="Escuchar">🔊</button></span></div>`;
+        const last = chat.lastElementChild;
+        last.querySelector(".mx-say").onclick = () => playVoice(r.reply, null);
+        if(voiceOn()) playVoice(r.reply, r.audio);
+      })
+      .catch((err) => { $("clWait").outerHTML = `<div class="mx-b in"><span class="err">${esc(errMsg(err))}</span></div>`; })
+      .finally(() => { chat.scrollTop = chat.scrollHeight; });
     const sendChat = () => {
       const text = $("clMsg").value.trim(); if(!text) return;
-      chat.querySelector(".mx-empty")?.remove();
-      chat.insertAdjacentHTML("beforeend", `<div class="mx-b out">${esc(text)}<span class="meta">panel · ahora</span></div>`);
-      chat.insertAdjacentHTML("beforeend", `<div class="mx-b in" id="clWait"><span class="spinner" style="display:inline-block;width:14px;height:14px"></span></div>`);
-      chat.scrollTop = chat.scrollHeight;
+      stopVoice();
+      waitBubble(`<div class="mx-b out">${esc(text)}<span class="meta">panel · ahora</span></div>`);
       $("clMsg").value = "";
-      post("/clone/chat", {text}).then((r) => { $("clWait").outerHTML = `<div class="mx-b in">${esc(r.reply)}<span class="meta">panel · ahora</span></div>`; })
-        .catch((err) => { $("clWait").outerHTML = `<div class="mx-b in"><span class="err">${esc(errMsg(err))}</span></div>`; })
-        .finally(() => { chat.scrollTop = chat.scrollHeight; });
+      answer(post("/clone/chat", {text, voice: voiceOn()}));
     };
     $("clSend").onclick = sendChat;
     $("clMsg").onkeydown = (e) => { if(e.key === "Enter") sendChat(); };
+
+    // audio al clon: tocar para grabar, tocar otra vez para mandar
+    $("clMic").onclick = async () => {
+      if(S.chatRec){ S.chatRec.stop(); return; }
+      stopVoice();
+      const rec = await startRecording((sec) => { $("clMic").textContent = "⏹ " + Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); });
+      if(!rec) return;
+      S.chatRec = rec;
+      $("clMic").classList.add("on");
+      rec.done.then(({blob, sec}) => {
+        S.chatRec = null;
+        if(!$("clMic")) return;
+        $("clMic").classList.remove("on"); $("clMic").textContent = "🎙️";
+        if(!blob || sec < 1) return;
+        const url = URL.createObjectURL(blob);
+        waitBubble(`<div class="mx-b out"><audio controls src="${url}" style="max-width:240px"></audio><span class="meta" id="clHeard">transcribiendo…</span></div>`);
+        answer(upload("/clone/chat-audio" + (voiceOn() ? "" : "?voice=0"), blob).then((r) => {
+          const h = $("clHeard"); if(h){ h.removeAttribute("id"); h.textContent = "🎤 “" + r.heard + "”"; }
+          return r;
+        }).catch((err) => { const h = $("clHeard"); if(h){ h.removeAttribute("id"); h.textContent = "audio"; } throw err; }));
+      });
+    };
+    paintDocs();
+    $("brFile").onchange = async (e) => {
+      const files = [...e.target.files]; e.target.value = "";
+      for(const f of files){
+        if(f.size > 30 * 1024 * 1024){ fail(f.name + ": pesa más de 30 MB."); continue; }
+        $("brState").textContent = "Leyendo " + f.name + "…";
+        try{ const d = await upload("/clone/docs", f, {"x-file-name": encodeURIComponent(f.name)}); ok("🧠 " + d.name, d.chars.toLocaleString("es-MX") + " caracteres en el cerebro."); }
+        catch(err){ fail(f.name + ": " + errMsg(err)); }
+      }
+      $("brState").textContent = "";
+      paintDocs();
+    };
   }
 
-  /* ---------- Entrenamiento del clon ---------- */
-  async function uploadAudio(blob){
-    const r = await fetch("/api/msg/clone/train", {method: "POST", headers: {"content-type": (blob.type || "audio/webm").split(";")[0], Authorization: pb.authStore.token || ""}, body: blob});
+  /* ---------- Archivos, grabación y voz ---------- */
+  async function upload(path, blob, headers = {}){
+    const r = await fetch("/api/msg" + path, {method: "POST", headers: {"content-type": (blob.type || "application/octet-stream").split(";")[0], Authorization: pb.authStore.token || "", ...headers}, body: blob});
     const data = await r.json().catch(() => ({}));
     if(!r.ok) throw Object.assign(new Error(data.message || "Error " + r.status), {status: r.status});
     return data;
   }
 
-  function bindTraining(){
-    const state = (t) => { const el = $("trState"); if(el) el.textContent = t || ""; };
-    const learned = (l) => { ok("Aprendí: " + l.title, l.share_agent ? "También lo usa el agente de WhatsApp." : "Lo uso yo (podés compartirlo con el agente)."); paintLessons(); };
-    $("trOn").onchange = async (e) => { try{ await post("/clone/training", {on: e.target.checked}); ok(e.target.checked ? "Modo entrenamiento activo" : "Modo entrenamiento apagado", e.target.checked ? "Mandale audios por Telegram o WhatsApp." : ""); }catch(err){ e.target.checked = !e.target.checked; fail(err); } };
+  // Graba del micrófono. Devuelve {stop, done: Promise<{blob, sec}>} o null si no se puede.
+  async function startRecording(onTick, max = 300){
+    if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined"){ fail("Este navegador no deja grabar audio."); return null; }
+    let stream;
+    try{ stream = await navigator.mediaDevices.getUserMedia({audio: true}); }catch{ fail("No hay permiso para usar el micrófono."); return null; }
+    const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
+    const rec = new MediaRecorder(stream, type ? {mimeType: type} : undefined);
+    const chunks = [], t0 = Date.now();
+    let resolve; const done = new Promise((r) => { resolve = r; });
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); onTick && onTick(s); if(s >= max) rec.stop(); }, 250);
+    rec.onstop = () => {
+      clearInterval(tick);
+      stream.getTracks().forEach((t) => t.stop());
+      const sec = (Date.now() - t0) / 1000;
+      resolve({blob: rec._cancel ? null : new Blob(chunks, {type: (rec.mimeType || type || "audio/webm").split(";")[0]}), sec});
+    };
+    rec.start(1000);
+    return {stop: () => rec.state !== "inactive" && rec.stop(), cancel: () => { rec._cancel = true; rec.state !== "inactive" && rec.stop(); }, done};
+  }
 
-    // grabar desde el navegador
-    $("trRec").onclick = async () => {
-      if(S.rec){ S.rec.stop(); return; }
-      if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return fail("Este navegador no deja grabar audio. Subí un archivo o mandáselo por Telegram.");
-      let stream;
-      try{ stream = await navigator.mediaDevices.getUserMedia({audio: true}); }catch{ return fail("No hay permiso para usar el micrófono."); }
-      const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
-      const rec = new MediaRecorder(stream, type ? {mimeType: type} : undefined);
-      const chunks = [];
-      const t0 = Date.now();
-      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        clearInterval(rec._tick);
-        S.rec = null;
-        $("trRec")?.classList.remove("on");
-        if($("trRecL")) $("trRecL").textContent = "🎙️ Grabar audio";
-        if(rec._cancel || !$("trRec")) return;
-        if(Date.now() - t0 < 1500){ state("El audio quedó muy corto."); return; }
-        const blob = new Blob(chunks, {type: (rec.mimeType || type || "audio/webm").split(";")[0]});
-        state("Escuchando y armando la lección…");
-        $("trRec").disabled = true;
-        try{ learned(await uploadAudio(blob)); state(""); }catch(err){ state(""); fail(err); }
-        finally{ if($("trRec")) $("trRec").disabled = false; }
-      };
-      rec.start(1000);
-      S.rec = rec;
-      $("trRec").classList.add("on");
-      rec._tick = setInterval(() => {
-        const s = Math.floor((Date.now() - t0) / 1000);
-        if($("trRecL")) $("trRecL").textContent = "⏹ Detener y enseñar · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-        if(s >= 600) rec.stop(); // máximo 10 minutos por audio
-      }, 250);
+  let player = null;
+  function stopVoice(){
+    if(player){ player.pause(); player = null; }
+    if(window.speechSynthesis) speechSynthesis.cancel();
+  }
+  function playVoice(text, b64){
+    stopVoice();
+    if(b64){ player = new Audio("data:audio/mpeg;base64," + b64); player.play().catch(() => {}); return; }
+    if(!window.speechSynthesis) return;
+    const clean = String(text || "").replace(/https?:\/\/\S+/g, "el link").replace(/[*_#>•]/g, "").replace(/\p{Extended_Pictographic}/gu, "").slice(0, 1500);
+    const u = new SpeechSynthesisUtterance(clean);
+    const voices = speechSynthesis.getVoices();
+    u.voice = voices.find((v) => /es[-_]MX/i.test(v.lang)) || voices.find((v) => /^es/i.test(v.lang)) || null;
+    u.lang = (u.voice && u.voice.lang) || "es-MX";
+    u.rate = 1.05;
+    speechSynthesis.speak(u);
+  }
+
+  /* ---------- Cerebro (documentos) ---------- */
+  async function paintDocs(){
+    const box = $("brList"); if(!box) return;
+    let list;
+    try{ list = await get("/clone/docs"); }catch(err){ box.innerHTML = `<p class="error-msg">${esc(errMsg(err))}</p>`; return; }
+    const total = list.filter((d) => d.active).reduce((s, d) => s + d.chars, 0);
+    const icon = {pdf: "📕", docx: "📘", txt: "📄"};
+    box.innerHTML = list.length ? `<div class="mx-lessons">${list.map((d) => `<div class="mx-doc${d.active ? "" : " off"}">
+        <div class="mx-doc-h"><span class="mx-doc-i">${icon[d.kind] || "📄"}</span><div style="flex:1;min-width:0"><b>${esc(d.name)}</b><small class="muted">${d.chars.toLocaleString("es-MX")} caracteres · actualizado ${shortTime(d.updated)}</small></div>
+          ${sw("", d.active, 0).replace("<input", `<input data-doc-on="${d.id}"`)}</div>
+        <div class="mx-row" style="margin-top:10px;flex-wrap:wrap"><label class="check" style="flex:1;font-size:13px;min-width:220px"><input type="checkbox" data-doc-agent="${d.id}"${d.share_agent ? " checked" : ""}> Usar también en el agente de WhatsApp</label>
+          <button class="btn btn-ghost btn-sm" data-doc-edit="${d.id}">✏️ Editar texto</button>
+          <label class="btn btn-ghost btn-sm" style="cursor:pointer">⬆️ Nueva versión<input type="file" data-doc-file="${d.id}" accept=".pdf,.docx,.txt,.md" hidden></label>
+          <button class="btn btn-danger btn-sm" data-doc-del="${d.id}">Borrar</button></div></div>`).join("")}</div>
+      <p class="muted" style="font-size:12.5px;margin:10px 0 0">${total.toLocaleString("es-MX")} caracteres activos. ${total <= 24000 ? "Entran enteros en cada respuesta." : "Son muchos para leerlos enteros: el clon busca en ellos lo que tiene que ver con cada pregunta."}</p>`
+      : '<p class="muted" style="margin:0;font-size:13.5px">Todavía no tiene documentos. Subí tu primer PDF o Word.</p>';
+    box.onchange = async (e) => {
+      const t = e.target;
+      try{
+        if(t.dataset.docOn){ await patch("/clone/docs/" + t.dataset.docOn, {active: t.checked}); paintDocs(); }
+        else if(t.dataset.docAgent){ await patch("/clone/docs/" + t.dataset.docAgent, {share_agent: t.checked}); ok(t.checked ? "El agente de WhatsApp también lo usa" : "Solo lo usa tu clon"); }
+        else if(t.dataset.docFile && t.files[0]){
+          const f = t.files[0];
+          $("brState").textContent = "Leyendo " + f.name + "…";
+          const d = await upload("/clone/docs/" + t.dataset.docFile + "/file", f, {"x-file-name": encodeURIComponent(f.name)});
+          $("brState").textContent = ""; ok("Documento reemplazado", d.name); paintDocs();
+        }
+      }catch(err){ $("brState").textContent = ""; fail(err); paintDocs(); }
+    };
+    box.onclick = async (e) => {
+      const b = e.target.closest("[data-doc-edit],[data-doc-del]"); if(!b) return;
+      try{
+        if(b.dataset.docDel){
+          if(!(await K().confirmBox("Borrar documento", "El clon deja de saber lo que dice este documento.", "Borrar"))) return;
+          await del("/clone/docs/" + b.dataset.docDel); paintDocs();
+        }else editDoc(b.dataset.docEdit);
+      }catch(err){ fail(err); }
+    };
+  }
+
+  async function editDoc(id){
+    let d; try{ d = await get("/clone/docs/" + id); }catch(err){ return fail(err); }
+    K().openModal(`<h2>${esc(d.name)}</h2><p class="muted" style="margin-top:-6px">Lo que cambies acá es lo que el clon va a saber.</p>
+      <textarea class="input" id="docT" rows="20" style="font-family:inherit;line-height:1.55">${esc(d.text)}</textarea>
+      <div class="modal-actions"><button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" id="docS">Guardar</button></div>`, (m) => {
+      m.querySelector("#docS").onclick = (e) => busy(e.currentTarget, async () => {
+        try{
+          const r = await fetch("/api/msg/clone/docs/" + id + "/text", {method: "PUT", headers: {"content-type": "text/plain;charset=utf-8", Authorization: pb.authStore.token || ""}, body: $("docT").value});
+          const data = await r.json().catch(() => ({}));
+          if(!r.ok) throw new Error(data.message || "Error " + r.status);
+          K().closeModal(); ok("Documento guardado"); paintDocs();
+        }catch(err){ fail(err); }
+      });
+    }, true);
+  }
+
+  /* ---------- Entrenamiento (clon y agente) ---------- */
+  // m: "clone" (ids tr*) o "agent" (ids at*)
+  const TM = {
+    clone: {p: "tr", base: "/clone", who: "el clon", empty: "Todavía no le enseñaste nada. Grabá tu primer audio: “Así vendo la certificación de entrenador personal…”."},
+    agent: {p: "at", base: "/agent", who: "el agente", empty: "Todavía no le enseñaste nada. Grabá un audio: “Cuando alguien pregunta el precio, primero preguntale qué certificación le interesa…”."},
+  };
+  const TS = {clone: {cache: [], rec: null}, agent: {cache: [], rec: null}};
+
+  function teachCard(m){
+    const p = TM[m].p;
+    return `<div class="mx-rec">
+        <button class="btn btn-primary mx-recbtn" id="${p}Rec"><span class="dot"></span><span id="${p}RecL">🎙️ Grabar audio</span></button>
+        <label class="btn btn-ghost" style="cursor:pointer">⬆️ Subir audio<input type="file" id="${p}File" accept="audio/*,.ogg,.opus,.m4a,.mp3,.wav,.webm" hidden multiple></label>
+        <span class="muted" id="${p}State" style="font-size:13px"></span>
+      </div>
+      <details class="mx-teach-text"><summary>✍️ O escribilo</summary>
+        <textarea class="input" id="${p}Text" rows="4" placeholder="${m === "agent" ? "Ej: Si preguntan por meses sin intereses, deciles que sí: hasta 6 meses con tarjeta de crédito…" : "Ej: Cuando alguien dice que está caro, le explico que la certificación ISSA es internacional y que tenemos pago a 6 meses sin intereses…"}"></textarea>
+        <button class="btn btn-ghost btn-sm" id="${p}TextGo" style="margin-top:8px">Enseñar</button></details>
+      <div id="${p}List" style="margin-top:14px"></div>`;
+  }
+
+  function bindTraining(m = "clone"){
+    const {p, base} = TM[m];
+    const state = (t) => { const el = $(p + "State"); if(el) el.textContent = t || ""; };
+    const learned = (l) => { ok("Aprendí: " + l.title, m === "agent" ? "El agente ya lo usa con los contactos." : l.share_agent ? "También lo usa el agente de WhatsApp." : "Lo uso yo (podés compartirlo con el agente)."); paintLessons(m); };
+    if(m === "clone" && $("trOn")) $("trOn").onchange = async (e) => { try{ await post("/clone/training", {on: e.target.checked}); ok(e.target.checked ? "Modo entrenamiento activo" : "Modo entrenamiento apagado", e.target.checked ? "Mandale audios por Telegram o WhatsApp." : ""); }catch(err){ e.target.checked = !e.target.checked; fail(err); } };
+    const btn = $(p + "Rec"), label = $(p + "RecL");
+
+    btn.onclick = async () => {
+      if(TS[m].rec){ TS[m].rec.stop(); return; }
+      const rec = await startRecording((s) => { if(label) label.textContent = "⏹ Detener y enseñar · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }, 600);
+      if(!rec) return;
+      TS[m].rec = rec;
+      btn.classList.add("on");
+      const {blob, sec} = await rec.done;
+      TS[m].rec = null;
+      if(!$(p + "Rec")) return;
+      btn.classList.remove("on"); label.textContent = "🎙️ Grabar audio";
+      if(!blob) return;
+      if(sec < 1.5){ state("El audio quedó muy corto."); return; }
+      state("Escuchando y armando la lección…");
+      btn.disabled = true;
+      try{ learned(await upload(base + "/train", blob)); }catch(err){ fail(err); }
+      finally{ state(""); if($(p + "Rec")) btn.disabled = false; }
     };
 
-    $("trFile").onchange = async (e) => {
+    $(p + "File").onchange = async (e) => {
       const files = [...e.target.files];
       e.target.value = "";
       for(const [i, f] of files.entries()){
         if(f.size > 25 * 1024 * 1024){ fail(f.name + ": pesa más de 25 MB."); continue; }
         state("Escuchando " + (files.length > 1 ? (i + 1) + " de " + files.length + "…" : f.name + "…"));
-        try{ learned(await uploadAudio(f)); }catch(err){ fail(f.name + ": " + errMsg(err)); }
+        try{ learned(await upload(base + "/train", f)); }catch(err){ fail(f.name + ": " + errMsg(err)); }
       }
       state("");
     };
 
-    $("trTextGo").onclick = (e) => busy(e.currentTarget, async () => {
-      const text = $("trText").value.trim();
+    $(p + "TextGo").onclick = (e) => busy(e.currentTarget, async () => {
+      const text = $(p + "Text").value.trim();
       if(text.length < 8) return fail("Escribí un poco más.");
-      try{ learned(await post("/clone/train-text", {text})); $("trText").value = ""; }catch(err){ fail(err); }
+      try{ learned(await post(base + "/train-text", {text})); $(p + "Text").value = ""; }catch(err){ fail(err); }
     });
 
-    $("trList").onclick = async (e) => {
+    const list = $(p + "List");
+    list.onclick = async (e) => {
       const b = e.target.closest("[data-k]"); if(!b) return;
       const id = b.dataset.k, act = b.dataset.act;
       try{
         if(act === "del"){
-          if(!(await K().confirmBox("Olvidar lección", "El clon deja de usar esta lección. No se puede deshacer.", "Olvidar"))) return;
+          if(!(await K().confirmBox("Olvidar lección", TM[m].who[0].toUpperCase() + TM[m].who.slice(1) + " deja de usar esta lección. No se puede deshacer.", "Olvidar"))) return;
           await del("/clone/knowledge/" + id);
         }else if(act === "on") await patch("/clone/knowledge/" + id, {active: true});
-        else if(act === "edit") return editLesson(id);
-        paintLessons();
+        else if(act === "edit") return editLesson(m, id);
+        paintLessons(m);
       }catch(err){ fail(err); }
     };
-    $("trList").onchange = async (e) => {
+    list.onchange = async (e) => {
       const sw2 = e.target.closest("[data-share]"); if(!sw2) return;
-      try{ await patch("/clone/knowledge/" + sw2.dataset.share, {share_agent: sw2.checked}); ok(sw2.checked ? "El agente de WhatsApp también la usa" : "Solo la usa tu clon"); }
+      try{ await patch("/clone/knowledge/" + sw2.dataset.share, {share_agent: sw2.checked}); ok(sw2.checked ? "El agente de WhatsApp también la usa" : (m === "agent" ? "El agente deja de usarla" : "Solo la usa tu clon")); if(m === "agent") paintLessons(m); }
       catch(err){ sw2.checked = !sw2.checked; fail(err); }
     };
-    paintLessons();
+    paintLessons(m);
   }
 
-  let lessonsCache = [];
-  async function paintLessons(){
-    const box = $("trList"); if(!box) return;
-    try{ lessonsCache = await get("/clone/knowledge"); }catch(err){ box.innerHTML = `<p class="error-msg">${esc(errMsg(err))}</p>`; return; }
-    const on = lessonsCache.filter((l) => l.active), off = lessonsCache.filter((l) => !l.active);
+  async function paintLessons(m = "clone"){
+    const {p, base} = TM[m];
+    const box = $(p + "List"); if(!box) return;
+    let all;
+    try{ all = TS[m].cache = await get(base + "/knowledge"); }catch(err){ box.innerHTML = `<p class="error-msg">${esc(errMsg(err))}</p>`; return; }
+    const on = all.filter((l) => l.active), off = all.filter((l) => !l.active);
+    const tag = (l) => m === "agent"
+      ? (l.scope === "agent" ? "" : '<span class="badge">🧑‍💼 Del clon</span>')
+      : (l.share_agent && l.active ? '<span class="badge good">🤝 Agente</span>' : "");
     const item = (l) => `<details class="mx-lesson${l.active ? "" : " off"}"><summary><b>${esc(l.title)}</b>
-        <span class="badges">${l.source === "audio" ? '<span class="badge">🎤 Audio</span>' : '<span class="badge">✍️ Texto</span>'}${l.share_agent && l.active ? '<span class="badge good">🤝 Agente</span>' : ""}<small class="muted">${shortTime(l.created)}</small></span></summary>
+        <span class="badges">${l.source === "audio" ? '<span class="badge">🎤 Audio</span>' : '<span class="badge">✍️ Texto</span>'}${tag(l)}<small class="muted">${shortTime(l.created)}</small></span></summary>
       <div class="mx-lesson-b">${esc(l.content)}</div>
       ${l.transcript ? `<details class="mx-tr-d"><summary class="muted">Ver lo que dijiste</summary><div class="mx-pre">${esc(l.transcript)}</div></details>` : ""}
-      <div class="mx-row" style="margin-top:10px">${l.active ? `<label class="check" style="flex:1;font-size:13px"><input type="checkbox" data-share="${l.id}"${l.share_agent ? " checked" : ""}> Usar también en el agente de WhatsApp</label>
+      <div class="mx-row" style="margin-top:10px">${l.active ? `${m === "clone" ? `<label class="check" style="flex:1;font-size:13px"><input type="checkbox" data-share="${l.id}"${l.share_agent ? " checked" : ""}> Usar también en el agente de WhatsApp</label>`
+          : l.scope === "agent" ? '<span style="flex:1"></span>' : `<label class="check" style="flex:1;font-size:13px"><input type="checkbox" data-share="${l.id}" checked> La usa el agente</label>`}
         <button class="btn btn-ghost btn-sm" data-k="${l.id}" data-act="edit">Editar</button><button class="btn btn-danger btn-sm" data-k="${l.id}" data-act="del">Olvidar</button>`
         : `<span class="muted" style="flex:1;font-size:13px">${l.replaced_by ? "Reemplazada por una lección más nueva." : "Desactivada."}</span><button class="btn btn-ghost btn-sm" data-k="${l.id}" data-act="on">Reactivar</button><button class="btn btn-danger btn-sm" data-k="${l.id}" data-act="del">Borrar</button>`}</div></details>`;
     box.innerHTML = `<h4 class="eyebrow" style="margin:0 0 8px">Lo que aprendió · ${on.length} ${on.length === 1 ? "lección" : "lecciones"}</h4>
-      <div class="mx-lessons">${on.map(item).join("") || '<p class="muted" style="margin:0;font-size:13.5px">Todavía no le enseñaste nada. Grabá tu primer audio: “Así vendo la certificación de entrenador personal…”.</p>'}</div>
+      <div class="mx-lessons">${on.map(item).join("") || `<p class="muted" style="margin:0;font-size:13.5px">${TM[m].empty}</p>`}</div>
       ${off.length ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;font-size:13px">Reemplazadas u olvidadas (${off.length})</summary><div class="mx-lessons" style="margin-top:8px">${off.map(item).join("")}</div></details>` : ""}`;
   }
 
-  function editLesson(id){
-    const l = lessonsCache.find((x) => x.id === id); if(!l) return;
+  function editLesson(m, id){
+    const l = TS[m].cache.find((x) => x.id === id); if(!l) return;
     K().openModal(`<h2>Editar lección</h2>
       <label class="field"><span>Título</span><input class="input" id="lsT" value="${esc(l.title)}"></label>
       <label class="field"><span>Lo que sabe</span><textarea class="input" id="lsC" rows="12">${esc(l.content)}</textarea></label>
-      <div class="modal-actions"><button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" id="lsS">Guardar</button></div>`, (m) => {
-      m.querySelector("#lsS").onclick = (e) => busy(e.currentTarget, async () => {
-        try{ await patch("/clone/knowledge/" + id, {title: $("lsT").value, content: $("lsC").value}); K().closeModal(); ok("Lección guardada"); paintLessons(); }catch(err){ fail(err); }
+      <div class="modal-actions"><button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" id="lsS">Guardar</button></div>`, (mm) => {
+      mm.querySelector("#lsS").onclick = (e) => busy(e.currentTarget, async () => {
+        try{ await patch("/clone/knowledge/" + id, {title: $("lsT").value, content: $("lsC").value}); K().closeModal(); ok("Lección guardada"); paintLessons(m); }catch(err){ fail(err); }
       });
     }, true);
   }

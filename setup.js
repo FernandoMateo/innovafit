@@ -787,6 +787,20 @@ async function setupMessaging(usersId, leadsId) {
       { name: "share_agent", type: "bool" },
       { name: "active", type: "bool" },
       { name: "replaced_by", type: "text", max: 30 },
+      { name: "scope", type: "text", max: 10 }, // "" o "clone": del clon · "agent": enseñada en la pestaña Agente IA
+      ...created(),
+    ],
+  });
+  // Cerebro del clon: documentos (PDF, Word, texto) con su texto extraído y editable.
+  await upsertCollection({
+    name: "clone_docs", type: "base", ...none,
+    fields: [
+      { name: "name", type: "text", max: 160 },
+      { name: "kind", type: "select", values: ["pdf", "docx", "txt"], maxSelect: 1 },
+      { name: "text", type: "text", max: 1500000 },
+      { name: "chars", type: "number" },
+      { name: "active", type: "bool" },
+      { name: "share_agent", type: "bool" },
       ...created(),
     ],
   });
