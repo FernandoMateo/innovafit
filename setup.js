@@ -536,7 +536,7 @@ async function setupCollections() {
     type: "base",
     fields: [
       { name: "name", type: "text", required: true, max: 120 },
-      { name: "email", type: "email", required: true },
+      { name: "email", type: "email" }, // opcional: los leads creados desde WhatsApp pueden no tener correo
       { name: "country", type: "text", max: 6 }, // código de país del WhatsApp
       { name: "phone", type: "text", max: 20 },
       { name: "countryName", type: "text", max: 60 },
@@ -657,6 +657,15 @@ async function setupMessaging(usersId, leadsId) {
       { name: "interest", type: "text", max: 200 },
       { name: "notes", type: "text", max: 3000 },
       { name: "flow_state", type: "json", maxSize: 20000 },
+      // Ficha que llena el agente (y el equipo) mientras conversa, resumen y seguimiento
+      { name: "contact", type: "json", maxSize: 20000 },
+      { name: "level", type: "select", values: ["frio", "tibio", "caliente"], maxSelect: 1 },
+      { name: "summary", type: "text", max: 3000 },
+      { name: "summary_at", type: "date" },
+      { name: "suggestions", type: "json", maxSize: 20000 },
+      { name: "next_followup", type: "date" },
+      { name: "followup_note", type: "text", max: 400 },
+      { name: "followup_notified", type: "bool" },
       ...created(),
     ],
     indexes: [
@@ -803,6 +812,24 @@ async function setupMessaging(usersId, leadsId) {
       { name: "share_agent", type: "bool" },
       ...created(),
     ],
+  });
+  // Tareas de seguimiento de cada conversación (sugeridas por la IA o creadas por el equipo)
+  await upsertCollection({
+    name: "wa_tasks", type: "base", ...none,
+    fields: [
+      { name: "conversation", type: "relation", collectionId: convs.id, maxSelect: 1, cascadeDelete: true },
+      { name: "lead", type: "relation", collectionId: leadsId, maxSelect: 1, cascadeDelete: false },
+      { name: "title", type: "text", required: true, max: 300 },
+      { name: "due", type: "date" },
+      { name: "done", type: "bool" },
+      { name: "done_at", type: "date" },
+      { name: "assignee", type: "relation", collectionId: usersId, maxSelect: 1, cascadeDelete: false },
+      { name: "author", type: "text", max: 120 },
+      { name: "source", type: "select", values: ["ia", "equipo"], maxSelect: 1 },
+      { name: "notified", type: "bool" },
+      ...created(),
+    ],
+    indexes: ["CREATE INDEX idx_wat_conv ON wa_tasks (conversation)", "CREATE INDEX idx_wat_due ON wa_tasks (due)"],
   });
 }
 

@@ -2431,17 +2431,18 @@
 
   /* ---------- Router ---------- */
   // Los asesores solo ven ventas, inscripciones de la landing, la bandeja de mensajes, soporte y el manual.
-  const AGENT_SECTIONS = ["ventas", "inscripciones", "mensajes", "soporte", "manual"];
+  const AGENT_SECTIONS = ["ventas", "inscripciones", "mensajes", "pipeline", "soporte", "manual"];
   async function route(keepModal){
     let [, section = isAdmin() ? "resumen" : "ventas", id] = (location.hash.match(/^#\/([^/]+)(?:\/([^/]+))?/) || []);
     if(!isAdmin() && !AGENT_SECTIONS.includes(section)) section = "ventas";
     document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === section));
     moveRailIndicator();
     if(!keepModal) refreshBadges();
-    if(section !== "mensajes") window.AdminMensajes?.leave();
+    if(section !== "mensajes" && section !== "pipeline") window.AdminMensajes?.leave();
     try{
       if(section === "ventas") await renderVentas();
       else if(section === "mensajes") await AdminMensajes.render(id);
+      else if(section === "pipeline") await AdminMensajes.render("pipeline" + (id ? "?l=" + id : ""));
       else if(section === "inscripciones") await AdminPromo.renderLeads(id);
       else if(section === "promociones" && isAdmin()) await AdminPromo.renderPromos(id);
       else if(section === "finanzas") await renderFinanzas();

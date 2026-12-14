@@ -1,4 +1,4 @@
-﻿/* Admin → Mensajes (bandeja de WhatsApp e Instagram, agente IA, flujos, avisos, clon y conexión).
+/* Admin → Mensajes (bandeja de WhatsApp e Instagram, agente IA, flujos, avisos, clon y conexión).
    Mismo sistema visual del panel: tarjetas oscuras, acentos naranja→amarillo, mono para etiquetas. */
 .mx-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:-8px 0 20px}
 .mx-tabs a{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;border:1px solid var(--line-2);text-decoration:none;font-weight:700;font-size:13px;color:var(--muted);transition:color .2s,border-color .2s,background .2s}
@@ -14,7 +14,7 @@
 .mx-setup p{color:var(--muted);max-width:56ch;margin:0 auto 18px}
 
 /* ---------- Bandeja ---------- */
-.mx-inbox{display:grid;grid-template-columns:330px minmax(0,1fr) 290px;height:calc(100vh - 190px);min-height:520px;border:1px solid var(--line);border-radius:22px;overflow:hidden;background:var(--card)}
+.mx-inbox{display:grid;grid-template-columns:320px minmax(0,1fr) 340px;height:calc(100vh - 190px);min-height:520px;border:1px solid var(--line);border-radius:22px;overflow:hidden;background:var(--card)}
 .mx-inbox.no-side{grid-template-columns:330px minmax(0,1fr)}
 @media (max-width:1250px){.mx-inbox{grid-template-columns:300px minmax(0,1fr)}.mx-side{display:none}.mx-inbox.side-open .mx-side{display:block;position:fixed;right:12px;top:12px;bottom:12px;width:min(320px,calc(100% - 24px));z-index:50;border-radius:18px;border:1px solid var(--line-2);box-shadow:0 30px 80px -20px #000}}
 @media (max-width:800px){.mx-inbox{grid-template-columns:1fr;height:calc(100vh - 150px)}.mx-inbox .mx-list{display:flex}.mx-inbox .mx-thread{display:none}.mx-inbox.has-conv .mx-list{display:none}.mx-inbox.has-conv .mx-thread{display:flex}}
@@ -238,3 +238,69 @@
 .mx-doc-h small{display:block;font-size:12px}
 .mx-doc-i{font-size:24px}
 .mx-code{font-family:var(--mono);font-size:12px;word-break:break-all;padding:10px 12px;border-radius:12px;background:var(--bg-2);border:1px dashed var(--line-2)}
+
+/* ---------- Panel del chat: lead, resumen, tareas, seguimiento ---------- */
+.mx-flag.lead{color:var(--yellow);border-color:rgba(255,201,60,.45)}
+.mx-flag.hot{border-color:rgba(255,120,60,.45)}
+.mx-leadbox{padding:14px;border-radius:16px;border:1.5px dashed rgba(255,201,60,.45);background:rgba(255,201,60,.05);margin-bottom:12px;display:grid;gap:8px}
+.mx-leadbox.is-lead{border-style:solid;border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.06)}
+.mx-leadbox b{font-size:15px}
+.mx-leadbox small{font-size:12px}
+.mx-lead-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mx-lead-h small{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.mx-lead-a{display:flex;gap:6px;flex-wrap:wrap}
+.mx-leadbtn{width:100%;padding:13px;font-size:15px;justify-content:center}
+.mx-have{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--muted)}
+.mx-have .ok{color:var(--good)}
+.mx-stabs{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line);margin:4px -16px 12px;position:sticky;top:-16px;background:var(--card);z-index:2}
+.mx-stabs button{border:0;background:transparent;padding:10px 4px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.mx-stabs button.on{color:var(--fg);border-bottom-color:var(--yellow)}
+.mx-sum{padding:12px;border-radius:14px;background:var(--bg-2);border:1px solid var(--line)}
+.mx-sum-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.mx-sum p{margin:8px 0;font-size:13.5px;line-height:1.5}
+.mx-sum-f{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mx-sugs,.mx-tasks{display:grid;gap:6px}
+.mx-sug,.mx-task{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:12px;border:1px solid var(--line);background:var(--bg-2)}
+.mx-sug>div,.mx-task>div{flex:1;min-width:0}
+.mx-sug b,.mx-task b{display:block;font-size:13px;font-weight:600;line-height:1.35}
+.mx-sug small,.mx-task small{color:var(--muted);font-size:11.5px}
+.mx-task input[type=checkbox]{width:18px;height:18px;accent-color:var(--good);flex:none}
+.mx-task.done b{text-decoration:line-through;opacity:.55}
+.mx-x{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:13px;padding:4px;flex:none}
+.mx-x:hover{color:var(--fg)}
+.mx-tadd{display:grid;grid-template-columns:1fr 128px;gap:6px;margin-top:8px}
+.mx-cform{display:grid;gap:8px}
+.mx-cform label{display:grid;gap:3px}
+.mx-cform label span{font-size:11.5px;color:var(--muted);font-weight:600}
+.mx-cform textarea.input{min-height:54px}
+.mx-fu{display:grid;gap:6px}
+.mx-quick{display:flex;flex-wrap:wrap;gap:4px}
+.mx-due{font-size:11.5px;color:var(--muted)}
+.mx-due.late{color:#ff8a5c;font-weight:700}
+
+/* ---------- Pipeline ---------- */
+.mx-pipe-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.mx-pipe-top .input{max-width:320px}
+.mx-today{padding:14px 16px;margin-bottom:14px;display:grid;gap:6px}
+.mx-today-i{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;background:var(--bg-2);text-decoration:none;font-size:13px}
+.mx-today-i small{color:var(--muted);white-space:nowrap}
+.mx-kanban{display:grid;grid-template-columns:repeat(5,minmax(240px,1fr));gap:12px;overflow-x:auto;padding-bottom:10px;margin-bottom:10px}
+.mx-col{border:1px solid var(--line);border-radius:18px;background:var(--card);display:flex;flex-direction:column;min-height:300px;max-height:calc(100vh - 260px);transition:border-color .15s,background .15s}
+.mx-col.over{border-color:rgba(255,201,60,.6);background:rgba(255,201,60,.05)}
+.mx-col header{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);font-size:13.5px}
+.mx-col header span{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.mx-col[data-st=pagado] header b{color:var(--good)}
+.mx-col[data-st=descartado]{opacity:.75}
+.mx-col-b{padding:10px;display:grid;gap:8px;align-content:start;overflow:auto;flex:1}
+.mx-col-e{color:var(--muted);text-align:center;font-size:13px;margin:20px 0}
+.mx-card-l{padding:11px 12px;border-radius:14px;border:1px solid var(--line);background:var(--bg-2);cursor:grab;display:grid;gap:4px;transition:transform .12s,border-color .15s}
+.mx-card-l:hover{border-color:rgba(255,201,60,.4)}
+.mx-card-l.drag{opacity:.45}
+.mx-card-l.focus{border-color:var(--yellow);box-shadow:0 0 0 2px rgba(255,201,60,.25)}
+.mx-card-l .t{display:flex;justify-content:space-between;gap:6px;align-items:start}
+.mx-card-l .t b{font-size:13.5px}
+.mx-card-l .badge{font-size:10.5px;padding:1px 7px}
+.mx-card-l small{color:var(--muted);font-size:12px}
+.mx-card-l p{margin:2px 0;font-size:12px;color:var(--muted);line-height:1.4}
+.mx-card-l .f{display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);align-items:center}
+.mx-card-l .f .n{background:var(--grad);color:#170b00;border-radius:99px;padding:0 6px;font-weight:700}

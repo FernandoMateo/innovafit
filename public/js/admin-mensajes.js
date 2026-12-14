@@ -65,23 +65,24 @@
     stopVoice();
   }
 
-  const TABS = [["bandeja", "Bandeja"], ["agente", "Agente IA"], ["flujos", "Flujos"], ["avisos", "Avisos"], ["clon", "Mi clon"], ["conexion", "Conexión"]];
+  const TABS = [["bandeja", "Bandeja"], ["pipeline", "Pipeline"], ["agente", "Agente IA"], ["flujos", "Flujos"], ["avisos", "Avisos"], ["clon", "Mi clon"], ["conexion", "Conexión"]];
 
   async function render(id){
     leave();
     const [tab, query] = String(id || "bandeja").split("?");
     S.tab = TABS.some((t) => t[0] === tab) ? tab : "bandeja";
-    if(!isAdmin()) S.tab = "bandeja";
+    if(!isAdmin() && !["bandeja", "pipeline"].includes(S.tab)) S.tab = "bandeja";
     const params = new URLSearchParams(query || "");
     const {view} = K();
     S.me = await get("/me");
     view.innerHTML = `
-      <div class="head"><div><span class="eyebrow">WhatsApp e Instagram</span><h1>Mensajes</h1></div>
+      <div class="head"><div><span class="eyebrow">${S.tab === "pipeline" ? "Leads creados desde las charlas y la landing" : "WhatsApp e Instagram"}</span><h1>${S.tab === "pipeline" ? "Pipeline" : "Mensajes"}</h1></div>
         <div class="actions"><span class="mx-live" id="mxLive"><i></i><span>Conectando…</span></span></div></div>
-      ${isAdmin() ? `<nav class="mx-tabs">${TABS.map(([k, l]) => `<a href="#/mensajes/${k}" class="${k === S.tab ? "on" : ""}">${l}</a>`).join("")}</nav>` : ""}
+      <nav class="mx-tabs">${TABS.filter((t) => isAdmin() || ["bandeja", "pipeline"].includes(t[0])).map(([k, l]) => `<a href="#/mensajes/${k}" class="${k === S.tab ? "on" : ""}">${l}</a>`).join("")}</nav>
       <div id="mxBody"></div>`;
     const body = $("mxBody");
     if(S.tab === "bandeja") await renderInbox(body, params.get("c"));
+    else if(S.tab === "pipeline") await renderPipeline(body, params.get("l"));
     else if(S.tab === "agente") await renderAgent(body);
     else if(S.tab === "flujos") await renderFlows(body);
     else if(S.tab === "avisos") await renderReach(body);
@@ -99,11 +100,11 @@
   /* =====================================================
      BANDEJA
      ===================================================== */
-  const FILTERS = [["all", "Abiertas"], ["unread", "Sin leer"], ["handoff", "Piden asesor"], ["mine", "Mías"], ["ai", "Con IA"], ["ig", "Instagram"], ["done", "Resueltas"]];
+  const FILTERS = [["all", "Abiertas"], ["unread", "Sin leer"], ["handoff", "Piden asesor"], ["mine", "Mías"], ["hot", "🔥 Calientes"], ["nolead", "Sin lead"], ["ai", "Con IA"], ["ig", "Instagram"], ["done", "Resueltas"]];
   function listFilter(){
     const f = {
       all: "status = 'open'", unread: "unread > 0", handoff: "handoff = true && status = 'open'",
-      mine: pb.filter("assignee = {:u}", {u: pb.authStore.record.id}), ai: "ai_mode = 'on'", ig: "platform = 'instagram'", done: "status = 'done'",
+      mine: pb.filter("assignee = {:u}", {u: pb.authStore.record.id}), hot: "level = 'caliente'", nolead: "lead = '' && status = 'open'", ai: "ai_mode = 'on'", ig: "platform = 'instagram'", done: "status = 'done'",
     }[S.filter] || "";
     const q = S.q.trim();
     const qf = q ? pb.filter("(name ~ {:q} || phone ~ {:q} || username ~ {:q} || last_text ~ {:q})", {q}) : "";
@@ -183,7 +184,7 @@
       <div class="avatar"${pic}>${esc(ini(who(c)))}<span class="pf ${ig ? "ig" : "wa"}">${ig ? "◎" : "✆"}</span></div>
       <b>${esc(who(c))}</b><time>${shortTime(c.last_at)}</time>
       <p>${c.last_dir === "out" ? "↪ " : ""}${esc(c.last_text || "")}</p>
-      <span class="flags">${c.handoff ? '<span class="mx-flag hand">asesor</span>' : c.ai_mode === "on" ? '<span class="mx-flag ai">IA</span>' : ""}${c.unread ? `<span class="n">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}</span>
+      <span class="flags">${c.lead ? '<span class="mx-flag lead">lead</span>' : c.level === "caliente" ? '<span class="mx-flag hot">🔥</span>' : ""}${c.handoff ? '<span class="mx-flag hand">asesor</span>' : c.ai_mode === "on" ? '<span class="mx-flag ai">IA</span>' : ""}${c.unread ? `<span class="n">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}</span>
     </div>`;
   }
 
@@ -312,67 +313,253 @@
     finally{ btn.disabled = false; ta.focus(); }
   }
 
+  /* ---------- panel lateral: lead, resumen, tareas, seguimiento, datos y ajustes ---------- */
+  const CFIELDS = [["name", "Nombre"], ["email", "Correo"], ["city", "Ciudad"], ["country", "País"], ["programTitle", "Certificación que le interesa"],
+    ["isTrainer", "¿Ya entrena?"], ["goal", "Objetivo"], ["payment", "Pago / presupuesto"], ["timing", "Cuándo quiere empezar"], ["objections", "Dudas u objeciones"]];
+  const LEVEL = {frio: ["❄️ Frío", ""], tibio: ["🌤 Tibio", "hot"], caliente: ["🔥 Caliente", "bad"]};
+  const LST = {nuevo: ["Nuevo", "hot"], contactado: ["Contactado", ""], en_checkout: ["En checkout", "hot"], pagado: ["Pagado", "good"], descartado: ["Descartado", "bad"]};
+  const localDT = (v) => { const d = toD(v); if(!d) return ""; const z = new Date(d - d.getTimezoneOffset() * 6e4); return z.toISOString().slice(0, 16); };
+  const dueLabel = (v) => {
+    const d = toD(v); if(!d) return "";
+    const days = Math.round((new Date(d.toDateString()) - new Date(new Date().toDateString())) / 864e5);
+    const txt = days === 0 ? "hoy " + hhmm(d) : days === 1 ? "mañana" : days === -1 ? "ayer" : days < 0 ? "hace " + -days + " días" : d.toLocaleDateString("es-MX", {weekday: "short", day: "numeric", month: "short"});
+    return `<span class="mx-due${d < new Date() ? " late" : ""}">${txt}</span>`;
+  };
+  S.sideTab = "cliente";
+
   function paintSide(){
     const c = S.cur, side = $("mxSide"); if(!c || !side) return;
+    // no repintar mientras el equipo escribe en el panel
+    if(side.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && side.dataset.c === c.id){ paintLead(c); return; }
+    side.dataset.c = c.id;
     const tags = c.tags || [];
     const team = S.team || [];
+    const k = c.contact || {};
+    const tab = S.sideTab;
     side.innerHTML = `
       ${c.handoff ? `<div class="mx-hand"><b>Pide un asesor</b><br>${esc(c.handoff_reason || "Pidió hablar con una persona.")}<div style="margin-top:8px"><button class="btn btn-ghost btn-sm" id="sdBack">Devolver a la IA</button></div></div>` : ""}
-      <h4>Respuestas de la IA</h4>
-      <div class="mx-seg3" id="sdAi">${[["auto", "Según reglas"], ["on", "Siempre"], ["off", "Nunca"]].map(([k, l]) => `<button data-v="${k}" class="${(c.ai_mode || "auto") === k ? "on" : ""}">${l}</button>`).join("")}</div>
-      <h4>Asignada a</h4>
-      <select class="input" id="sdAs"><option value="">Sin asignar</option>${team.map((u) => `<option value="${u.id}"${c.assignee === u.id ? " selected" : ""}>${esc(u.name || u.email)}${u.role === "agent" ? " (asesor)" : ""}</option>`).join("")}</select>
-      <h4>Etiquetas</h4>
-      <div class="mx-tags" id="sdTags">${tags.map((t) => `<span class="mx-tag">${esc(t)}<button data-rm="${esc(t)}" aria-label="Quitar">✕</button></span>`).join("") || '<span class="muted" style="font-size:12.5px">Sin etiquetas</span>'}</div>
-      <input class="input" id="sdTag" placeholder="Agregar etiqueta + Enter">
-      <h4>Le interesa</h4>
-      <input class="input" id="sdInt" value="${esc(c.interest || "")}" placeholder="Ej: Entrenador Personal ISSA">
-      <h4>Notas del equipo</h4>
-      <textarea class="input" id="sdNotes" placeholder="Solo las ve el equipo">${esc(c.notes || "")}</textarea>
-      <h4>En el sistema</h4>
-      <div id="sdLinks"><span class="muted" style="font-size:12.5px">Buscando…</span></div>
+      <div id="sdLead" class="mx-leadbox"></div>
+      <div class="mx-stabs" id="sdTabs">${[["cliente", "Cliente"], ["seguimiento", "Seguimiento"], ["ajustes", "Ajustes"]].map(([v, l]) => `<button data-t="${v}" class="${tab === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="mx-spane" ${tab === "cliente" ? "" : "hidden"}>
+        <div class="mx-sum">
+          <div class="mx-sum-h"><b>✨ Lo que entendió la IA</b>${c.level && LEVEL[c.level] ? `<span class="badge ${LEVEL[c.level][1]}">${LEVEL[c.level][0]}</span>` : ""}</div>
+          <p id="sdSum">${c.summary ? esc(c.summary) : '<span class="muted">Todavía no hay resumen. Se hace solo cuando la charla se calma, o tocá Actualizar.</span>'}</p>
+          <div class="mx-sum-f"><small class="muted">${c.summary_at ? "Actualizado " + shortTime(c.summary_at) : ""}</small><button class="btn btn-ghost btn-sm" id="sdSumGo">↻ Actualizar</button></div>
+        </div>
+        ${(c.suggestions || []).length ? `<h4>Tareas sugeridas</h4><div class="mx-sugs">${c.suggestions.map((g, i) => `<div class="mx-sug"><div><b>${esc(g.title)}</b><small>${g.in_days ? "en " + g.in_days + " día" + (g.in_days > 1 ? "s" : "") : "hoy"}${g.why ? " · " + esc(g.why) : ""}</small></div>
+          <button class="btn btn-primary btn-sm" data-sg="${i}" title="Crear la tarea">+ Tarea</button><button class="mx-x" data-sx="${i}" aria-label="Descartar">✕</button></div>`).join("")}</div>` : ""}
+        <h4>Datos del cliente <small class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">· los llena el agente, podés corregirlos</small></h4>
+        <div class="mx-cform" id="sdData">${CFIELDS.map(([f, l]) => f === "isTrainer"
+          ? `<label><span>${l}</span><select class="input" data-f="${f}"><option value="">—</option><option value="si"${k[f] === "si" ? " selected" : ""}>Sí</option><option value="no"${k[f] === "no" ? " selected" : ""}>No</option></select></label>`
+          : f === "goal" || f === "objections"
+          ? `<label><span>${l}</span><textarea class="input" rows="2" data-f="${f}">${esc(k[f] || "")}</textarea></label>`
+          : `<label><span>${l}</span><input class="input" data-f="${f}" value="${esc(k[f] || "")}"${f === "email" ? ' type="email"' : ""}${f === "programTitle" ? ' list="sdProgs"' : ""}></label>`).join("")}
+          <datalist id="sdProgs">${(S.programs || []).map((p) => `<option value="${esc(p.title)}">`).join("")}</datalist>
+          <label><span>Qué tan interesado está</span><select class="input" id="sdLevel"><option value="">Sin definir</option>${Object.entries(LEVEL).map(([v, [l]]) => `<option value="${v}"${c.level === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+        </div>
+      </div>
+      <div class="mx-spane" ${tab === "seguimiento" ? "" : "hidden"}>
+        <h4>Próximo contacto</h4>
+        <div class="mx-fu">
+          <input class="input" type="datetime-local" id="sdFu" value="${localDT(c.next_followup)}">
+          <input class="input" id="sdFuNote" placeholder="Qué decirle (ej: mandarle el temario)" value="${esc(c.followup_note || "")}">
+          <div class="mx-quick">${[["Hoy", 0], ["Mañana", 1], ["3 días", 3], ["1 semana", 7]].map(([l, d]) => `<button class="btn btn-ghost btn-sm" data-fd="${d}">${l}</button>`).join("")}${c.next_followup ? '<button class="btn btn-ghost btn-sm" data-fd="x">Quitar</button>' : ""}</div>
+          ${c.next_followup ? `<small class="muted">Te aviso ${dueLabel(c.next_followup)}${c.followup_notified ? " · ya se avisó" : ""}</small>` : ""}
+        </div>
+        <h4>Tareas</h4>
+        <div id="sdTasks" class="mx-tasks"><span class="muted" style="font-size:12.5px">Cargando…</span></div>
+        <div class="mx-tadd"><input class="input" id="sdTask" placeholder="Nueva tarea + Enter"><input class="input" type="date" id="sdTaskDue" title="Para cuándo"></div>
+        <h4>Notas del equipo</h4>
+        <textarea class="input" id="sdNotes" placeholder="Solo las ve el equipo">${esc(c.notes || "")}</textarea>
+      </div>
+      <div class="mx-spane" ${tab === "ajustes" ? "" : "hidden"}>
+        <h4>Respuestas de la IA</h4>
+        <div class="mx-seg3" id="sdAi">${[["auto", "Según reglas"], ["on", "Siempre"], ["off", "Nunca"]].map(([v, l]) => `<button data-v="${v}" class="${(c.ai_mode || "auto") === v ? "on" : ""}">${l}</button>`).join("")}</div>
+        <h4>Asignada a</h4>
+        <select class="input" id="sdAs"><option value="">Sin asignar</option>${team.map((u) => `<option value="${u.id}"${c.assignee === u.id ? " selected" : ""}>${esc(u.name || u.email)}${u.role === "agent" ? " (asesor)" : ""}</option>`).join("")}</select>
+        <h4>Etiquetas</h4>
+        <div class="mx-tags" id="sdTags">${tags.map((t) => `<span class="mx-tag">${esc(t)}<button data-rm="${esc(t)}" aria-label="Quitar">✕</button></span>`).join("") || '<span class="muted" style="font-size:12.5px">Sin etiquetas</span>'}</div>
+        <input class="input" id="sdTag" placeholder="Agregar etiqueta + Enter">
+        <h4>En el sistema</h4>
+        <div id="sdLinks"><span class="muted" style="font-size:12.5px">Buscando…</span></div>
+      </div>
       <div style="display:flex;gap:8px;margin-top:16px">
-        <button class="btn ${c.status === "done" ? "btn-ghost" : "btn-primary"} btn-sm" id="sdDone" style="flex:1">${c.status === "done" ? "Reabrir" : "✓ Marcar resuelta"}</button>
+        <button class="btn ${c.status === "done" ? "btn-ghost" : "btn-ghost"} btn-sm" id="sdDone" style="flex:1">${c.status === "done" ? "Reabrir" : "✓ Marcar resuelta"}</button>
       </div>`;
     const save = (data) => patch("/conversations/" + c.id, data).then((r) => { S.cur = r; return r; }).catch(fail);
-    $("sdAi").onclick = (e) => { const b = e.target.closest("button[data-v]"); if(b) save({ai_mode: b.dataset.v}).then(() => { paintSide(); paintHead(); }); };
+    const saveC = (data) => patch("/conversations/" + c.id + "/contact", data).then((r) => { S.cur = r; return r; }).catch(fail);
+    $("sdTabs").onclick = (e) => { const b = e.target.closest("button[data-t]"); if(b){ S.sideTab = b.dataset.t; side.dataset.c = ""; paintSide(); } };
     $("sdBack") && ($("sdBack").onclick = () => save({handoff: false, ai_mode: "auto"}).then(() => { paintSide(); paintHead(); }));
-    $("sdAs").onchange = (e) => save({assignee: e.target.value}).then(() => ok("Listo", "Conversación asignada."));
-    $("sdTags").onclick = (e) => { const b = e.target.closest("[data-rm]"); if(b) save({tags: tags.filter((t) => t !== b.dataset.rm)}).then(paintSide); };
-    $("sdTag").onkeydown = (e) => { if(e.key === "Enter" && e.target.value.trim()){ e.preventDefault(); save({tags: [...tags, e.target.value.trim()]}).then(paintSide); } };
-    $("sdInt").onchange = (e) => save({interest: e.target.value});
+    // cliente
+    $("sdSumGo").onclick = (e) => busy(e.currentTarget, async () => {
+      try{ S.cur = await post("/conversations/" + c.id + "/summary"); side.dataset.c = ""; paintSide(); ok("Resumen actualizado"); }catch(err){ fail(err); }
+    });
+    side.querySelector(".mx-sugs")?.addEventListener("click", async (e) => {
+      const add = e.target.closest("[data-sg]"), rm = e.target.closest("[data-sx]");
+      if(add){
+        const g = c.suggestions[+add.dataset.sg];
+        await busy(add, async () => {
+          try{ await post("/conversations/" + c.id + "/tasks", {title: g.title, in_days: g.in_days, suggestion: +add.dataset.sg}); S.cur = await pb.collection("wa_conversations").getOne(c.id); side.dataset.c = ""; paintSide(); ok("Tarea creada", g.title); }catch(err){ fail(err); }
+        });
+      }
+      if(rm){ await saveC({suggestions: c.suggestions.filter((_, i) => i !== +rm.dataset.sx)}); side.dataset.c = ""; paintSide(); }
+    });
+    $("sdData").addEventListener("change", (e) => {
+      const el = e.target.closest("[data-f]"); if(!el) return;
+      saveC({contact: {[el.dataset.f]: el.value}}).then((r) => { if(r){ paintHead(); paintLead(r); } });
+    });
+    $("sdLevel").onchange = (e) => saveC({level: e.target.value}).then((r) => { if(r){ side.dataset.c = ""; paintSide(); } });
+    // seguimiento
+    const setFu = (v, note) => saveC({next_followup: v, ...(note !== undefined ? {followup_note: note} : {})}).then((r) => { if(r){ side.dataset.c = ""; paintSide(); ok(v ? "Seguimiento agendado" : "Seguimiento quitado"); } });
+    $("sdFu").onchange = (e) => setFu(e.target.value ? new Date(e.target.value).toISOString() : "");
+    $("sdFuNote").onchange = (e) => saveC({followup_note: e.target.value});
+    side.querySelector(".mx-quick").onclick = (e) => {
+      const b = e.target.closest("[data-fd]"); if(!b) return;
+      if(b.dataset.fd === "x") return setFu("");
+      const d = new Date(); const n = +b.dataset.fd;
+      if(n){ d.setDate(d.getDate() + n); d.setHours(10, 0, 0, 0); } else d.setHours(d.getHours() + 2, 0, 0, 0);
+      setFu(d.toISOString(), $("sdFuNote").value);
+    };
+    $("sdTask").onkeydown = async (e) => {
+      if(e.key !== "Enter" || !e.target.value.trim()) return;
+      e.preventDefault();
+      const due = $("sdTaskDue").value ? new Date($("sdTaskDue").value + "T10:00").toISOString() : undefined;
+      try{ await post("/conversations/" + c.id + "/tasks", {title: e.target.value.trim(), due}); e.target.value = ""; $("sdTaskDue").value = ""; paintTasks(c); }catch(err){ fail(err); }
+    };
     $("sdNotes").onchange = (e) => save({notes: e.target.value}).then(() => ok("Nota guardada"));
-    $("sdDone").onclick = () => save({status: c.status === "done" ? "open" : "done"}).then(() => { paintSide(); paintHead(); });
-    paintLinks(c);
+    // ajustes
+    $("sdAi").onclick = (e) => { const b = e.target.closest("button[data-v]"); if(b) save({ai_mode: b.dataset.v}).then(() => { side.dataset.c = ""; paintSide(); paintHead(); }); };
+    $("sdAs").onchange = (e) => save({assignee: e.target.value}).then(() => ok("Listo", "Conversación asignada."));
+    $("sdTags").onclick = (e) => { const b = e.target.closest("[data-rm]"); if(b) save({tags: tags.filter((t) => t !== b.dataset.rm)}).then(() => { side.dataset.c = ""; paintSide(); }); };
+    $("sdTag").onkeydown = (e) => { if(e.key === "Enter" && e.target.value.trim()){ e.preventDefault(); save({tags: [...tags, e.target.value.trim()]}).then(() => { side.dataset.c = ""; paintSide(); }); } };
+    $("sdDone").onclick = () => save({status: c.status === "done" ? "open" : "done"}).then(() => { side.dataset.c = ""; paintSide(); paintHead(); });
+    paintLead(c);
+    if(tab === "seguimiento") paintTasks(c);
+    if(tab === "ajustes") paintLinks(c);
+  }
+
+  async function paintTasks(c){
+    const box = $("sdTasks"); if(!box) return;
+    const list = await get("/conversations/" + c.id + "/tasks").catch(() => []);
+    if(!$("sdTasks") || S.cur?.id !== c.id) return;
+    box.innerHTML = list.length ? list.map((t) => `<div class="mx-task${t.done ? " done" : ""}" data-t="${t.id}">
+        <input type="checkbox"${t.done ? " checked" : ""} aria-label="Hecha"><div><b>${esc(t.title)}</b><small>${t.due ? dueLabel(t.due) : ""}${t.source === "ia" ? ' · <span title="Sugerida por la IA">✨</span>' : ""}${t.expand?.assignee ? " · " + esc(t.expand.assignee.name || t.expand.assignee.email) : ""}</small></div>
+        <button class="mx-x" data-del aria-label="Borrar">✕</button></div>`).join("")
+      : '<p class="muted" style="font-size:12.5px;margin:0">Sin tareas. Aceptá una sugerida en Cliente o escribí una abajo.</p>';
+    box.onclick = async (e) => {
+      const row = e.target.closest("[data-t]"); if(!row) return;
+      try{
+        if(e.target.matches("input[type=checkbox]")){ await patch("/tasks/" + row.dataset.t, {done: e.target.checked}); row.classList.toggle("done", e.target.checked); }
+        else if(e.target.closest("[data-del]")){ await del("/tasks/" + row.dataset.t); row.remove(); }
+      }catch(err){ fail(err); }
+    };
+  }
+
+  // La tarjeta que importa: crear lead (recién ahí pasa al pipeline) o ver el lead.
+  async function paintLead(c){
+    const box = $("sdLead"); if(!box) return;
+    const lead = c.lead ? await pb.collection("promo_leads").getOne(c.lead, {fields: "id,name,email,status,programTitle,created"}).catch(() => null) : null;
+    if(!$("sdLead") || S.cur?.id !== c.id) return;
+    if(lead){
+      const st = LST[lead.status] || [lead.status, ""];
+      box.className = "mx-leadbox is-lead";
+      box.innerHTML = `<div class="mx-lead-h"><small>Lead en el pipeline</small><span class="badge ${st[1]}">${esc(st[0])}</span></div>
+        <b>${esc(lead.name)}</b><small>${esc(lead.programTitle || lead.email || "Sin certificación definida")}</small>
+        <div class="mx-lead-a"><a class="btn btn-ghost btn-sm" href="#/pipeline/${lead.id}">Ver en el pipeline</a><a class="btn btn-ghost btn-sm" href="#/inscripciones/${lead.id}">Ficha</a></div>`;
+      return;
+    }
+    const k = c.contact || {};
+    const name = k.name || (c.name && !/^\+?\d[\d\s]+$/.test(c.name) ? c.name : "");
+    const have = [["nombre", name], ["certificación", k.programTitle || c.interest], ["correo", k.email], ["ciudad", k.city]];
+    box.className = "mx-leadbox";
+    box.innerHTML = `<div class="mx-lead-h"><small>Todavía no es un lead</small>${c.level === "caliente" ? '<span class="badge bad">🔥 Caliente</span>' : ""}</div>
+      <div class="mx-have">${have.map(([l, v]) => `<span class="${v ? "ok" : ""}">${v ? "✓" : "·"} ${l}</span>`).join("")}</div>
+      <button class="btn btn-primary mx-leadbtn" id="sdMkLead">⭐ Crear lead</button>
+      <small class="muted">Con los datos que entendió el agente. Recién ahí pasa al pipeline.</small>`;
+    $("sdMkLead").onclick = (e) => {
+      if(!name) { S.sideTab = "cliente"; $("mxSide").dataset.c = ""; paintSide(); $("mxInbox").classList.add("side-open"); return fail("Falta el nombre: completalo en Datos del cliente."); }
+      busy(e.currentTarget, async () => {
+        try{
+          const l = await post("/conversations/" + c.id + "/lead", {});
+          S.cur = await pb.collection("wa_conversations").getOne(c.id);
+          ok("¡Lead " + l.name + " creado!", "Ya está en el pipeline, en Contactado.");
+          $("mxSide").dataset.c = ""; paintSide(); paintHead();
+        }catch(err){ fail(err); }
+      });
+    };
   }
 
   async function paintLinks(c){
     const box = $("sdLinks"); if(!box) return;
-    const [stu, lead] = await Promise.all([
-      c.student ? pb.collection("users").getOne(c.student, {fields: "id,name,email"}).catch(() => null) : null,
-      c.lead ? pb.collection("promo_leads").getOne(c.lead, {fields: "id,name,email,status,programTitle"}).catch(() => null) : null,
-    ]);
+    const stu = c.student ? await pb.collection("users").getOne(c.student, {fields: "id,name,email"}).catch(() => null) : null;
     if(!$("sdLinks") || S.cur?.id !== c.id) return;
-    let html = "";
-    if(stu) html += `<a class="mx-link" href="#/alumnos"><small>Alumno del campus</small><b>${esc(stu.name || "")}</b><small>${esc(stu.email)}</small></a>`;
-    if(lead) html += `<a class="mx-link" href="#/inscripciones/${lead.id}"><small>Lead de promoción · ${esc(lead.status)}</small><b>${esc(lead.name)}</b><small>${esc(lead.programTitle || lead.email)}</small></a>`;
-    if(!stu && !lead) html += `<p class="muted" style="font-size:12.5px;margin:0 0 8px">No es alumno ni lead.</p>`;
-    if(!lead){
-      html += `<details class="mx-link"><summary style="cursor:pointer;font-weight:700">+ Registrar como lead</summary>
-        <div style="display:grid;gap:8px;margin-top:10px">
-          <input class="input" id="ldName" placeholder="Nombre" value="${esc(c.name || "")}">
-          <input class="input" id="ldEmail" type="email" placeholder="Correo (obligatorio)">
-          <select class="input" id="ldProg"><option value="">Certificación de interés…</option>${(S.programs || []).map((p) => `<option value="${p.id}">${esc(p.title)}</option>`).join("")}</select>
-          <button class="btn btn-primary btn-sm" id="ldGo">Registrar lead</button></div></details>`;
-    }
-    box.innerHTML = html;
-    const go = $("ldGo");
-    if(go) go.onclick = () => busy(go, async () => {
-      try{
-        const l = await post("/conversations/" + c.id + "/lead", {name: $("ldName").value, email: $("ldEmail").value, program: $("ldProg").value});
-        S.cur.lead = l.id; ok("Lead registrado", "Lo ves en Inscripciones."); paintLinks(S.cur);
-      }catch(err){ fail(err); }
+    box.innerHTML = stu ? `<a class="mx-link" href="#/alumnos"><small>Alumno del campus</small><b>${esc(stu.name || "")}</b><small>${esc(stu.email)}</small></a>`
+      : `<p class="muted" style="font-size:12.5px;margin:0 0 8px">No es alumno del campus.</p>`;
+  }
+
+  /* =====================================================
+     PIPELINE: solo los leads creados (desde la charla o la landing)
+     ===================================================== */
+  const PIPE = [["nuevo", "Nuevos"], ["contactado", "Contactados"], ["en_checkout", "En checkout"], ["pagado", "Pagados"], ["descartado", "Descartados"]];
+  const PS = {q: "", src: ""};
+  async function renderPipeline(body, focus){
+    const since = new Date(Date.now() - 30 * 864e5).toISOString().replace("T", " ");
+    const f = [PS.src === "chat" ? "(source = 'whatsapp' || source = 'instagram')" : PS.src === "web" ? "(source = 'formulario' || source = 'checkout')" : "",
+      PS.q ? pb.filter("(name ~ {:q} || email ~ {:q} || phone ~ {:q} || programTitle ~ {:q} || city ~ {:q})", {q: PS.q}) : "",
+      pb.filter("(status != 'descartado' || updated >= {:d})", {d: since})].filter(Boolean).join(" && ");
+    const [leads, convs, tasks] = await Promise.all([
+      pb.collection("promo_leads").getList(1, 400, {sort: "-updated", filter: f, fields: "id,name,email,phone,country,city,programTitle,status,source,created,updated,paidAmount,currency"}),
+      pb.collection("wa_conversations").getFullList({filter: "lead != ''", fields: "id,lead,level,summary,next_followup,assignee,last_at,unread"}).catch(() => []),
+      get("/tasks").catch(() => []),
+    ]);
+    const byLead = new Map(convs.map((c) => [c.lead, c]));
+    const tasksBy = new Map();
+    for(const t of tasks){ const k = t.lead || t.expand?.conversation?.lead; if(k) tasksBy.set(k, (tasksBy.get(k) || 0) + 1); }
+    const today = tasks.filter((t) => t.due && toD(t.due) < new Date(new Date().setHours(23, 59, 59)));
+    body.innerHTML = `
+      <div class="mx-pipe-top">
+        <input class="input" id="ppQ" type="search" placeholder="Buscar lead…" value="${esc(PS.q)}">
+        <div class="mx-filters" id="ppSrc">${[["", "Todos"], ["chat", "De WhatsApp / IG"], ["web", "De la landing"]].map(([v, l]) => `<button data-v="${v}" class="${PS.src === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      </div>
+      ${today.length ? `<div class="card mx-today"><b>📋 Tareas para hoy (${today.length})</b>${today.slice(0, 8).map((t) => `<a href="#/mensajes/bandeja?c=${t.conversation}" class="mx-today-i"><span>${esc(t.title)}</span><small>${esc(t.expand?.conversation?.name || "")} · ${dueLabel(t.due)}</small></a>`).join("")}</div>` : ""}
+      <div class="mx-kanban" id="ppBoard">${PIPE.map(([st, label]) => {
+        const items = leads.items.filter((l) => (l.status || "nuevo") === st);
+        return `<section class="mx-col" data-st="${st}"><header><b>${label}</b><span>${items.length}</span></header><div class="mx-col-b">${items.map((l) => {
+          const c = byLead.get(l.id);
+          const lv = c && LEVEL[c.level];
+          return `<article class="mx-card-l${focus === l.id ? " focus" : ""}" draggable="true" data-l="${l.id}"${c ? ` data-c="${c.id}"` : ""}>
+            <div class="t"><b>${esc(l.name)}</b>${lv ? `<span class="badge ${lv[1]}">${lv[0]}</span>` : ""}</div>
+            <small>${esc(l.programTitle || "Sin certificación")}</small>
+            ${c && c.summary ? `<p>${esc(c.summary.slice(0, 140))}${c.summary.length > 140 ? "…" : ""}</p>` : ""}
+            <div class="f"><span>${l.source === "whatsapp" ? "✆ WhatsApp" : l.source === "instagram" ? "◎ Instagram" : "🌐 Landing"}</span>${tasksBy.get(l.id) ? `<span>📋 ${tasksBy.get(l.id)}</span>` : ""}${c && c.next_followup ? dueLabel(c.next_followup) : ""}${c && c.unread ? `<span class="n">${c.unread}</span>` : ""}</div>
+          </article>`;
+        }).join("") || '<p class="mx-col-e">—</p>'}</div></section>`;
+      }).join("")}</div>
+      <p class="muted" style="font-size:12.5px">Arrastrá una tarjeta para cambiarla de etapa. Tocala para abrir la conversación (o la ficha si vino de la landing). Los descartados se muestran 30 días.</p>`;
+    let t;
+    $("ppQ").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { PS.q = e.target.value; renderPipeline(body); }, 300); };
+    $("ppSrc").onclick = (e) => { const b = e.target.closest("button[data-v]"); if(b){ PS.src = b.dataset.v; renderPipeline(body); } };
+    const board = $("ppBoard");
+    let drag = null;
+    board.addEventListener("dragstart", (e) => { drag = e.target.closest("[data-l]"); drag?.classList.add("drag"); });
+    board.addEventListener("dragend", () => { drag?.classList.remove("drag"); board.querySelectorAll(".mx-col.over").forEach((x) => x.classList.remove("over")); });
+    board.addEventListener("dragover", (e) => { const col = e.target.closest(".mx-col"); if(col && drag){ e.preventDefault(); board.querySelectorAll(".mx-col.over").forEach((x) => x !== col && x.classList.remove("over")); col.classList.add("over"); } });
+    board.addEventListener("drop", async (e) => {
+      const col = e.target.closest(".mx-col"); if(!col || !drag) return;
+      e.preventDefault();
+      const st = col.dataset.st, id = drag.dataset.l, card = drag;
+      const from = card.closest(".mx-col").dataset.st;
+      if(st === from) return;
+      if(st === "pagado") return fail("Para marcarlo pagado confirmá el pago en su ficha (Inscripciones), así se registra el monto.");
+      col.querySelector(".mx-col-b").prepend(card); col.querySelector(".mx-col-e")?.remove();
+      try{ await pb.collection("promo_leads").update(id, {status: st}); ok("Movido a " + PIPE.find((p) => p[0] === st)[1]); renderPipeline(body); }
+      catch(err){ fail(err); renderPipeline(body); }
     });
+    board.addEventListener("click", (e) => {
+      const card = e.target.closest("[data-l]"); if(!card) return;
+      location.hash = card.dataset.c ? "#/mensajes/bandeja?c=" + card.dataset.c : "#/inscripciones/" + card.dataset.l;
+    });
+    if(focus) board.querySelector(".mx-card-l.focus")?.scrollIntoView({block: "center", inline: "center"});
   }
 
   /* =====================================================
@@ -445,7 +632,7 @@
           <label class="field"><span>Mensaje al derivar</span><input class="input" data-k="handoffMessage" value="${esc(c.handoffMessage)}"></label>
         </div>
         <div class="card mx-card"><h3><span class="ic">⚡</span>Qué puede hacer</h3>
-          <div class="mx-opt"><div><b>Acciones</b><small>Registrar leads de promo (con correo), anotar el interés, etiquetar, avisar al equipo y derivar.</small></div>${sw("agTools", c.tools, 1)}</div>
+          <div class="mx-opt"><div><b>Acciones</b><small>Llenar la ficha del cliente mientras charla, anotar el interés, etiquetar, avisar al equipo y derivar. El lead lo creás vos con el botón Crear lead.</small></div>${sw("agTools", c.tools, 1)}</div>
           <div class="mx-opt"><div><b>Avisos al equipo</b><small>Campana del panel y notificación al celular (ntfy) por cada mensaje nuevo.</small></div>${sw("agNotify", c.notify, 1)}</div>
         </div>
         <div class="card mx-card"><h3><span class="ic">🧪</span>Probalo</h3><p class="sub">Escribí o mandá un audio como si fueras un contacto. No se manda ni se guarda nada; usa los cambios sin guardar. Así le llegarían las respuestas al cliente.</p>

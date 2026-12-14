@@ -147,3 +147,11 @@ journalctl -u innovafit-deploy -n 50       # últimos despliegues
 
 - Los archivos de las lecciones no son públicos en ningún listado, pero quien tenga el link directo de un archivo puede abrirlo.
 - Para editar las preguntas o el puntaje de corte, modificá `data/questions.json` y reiniciá.
+
+### Ficha de cada charla, tareas y pipeline
+
+- **Panel al lado de cada conversación** (Mensajes → Bandeja): arriba está la tarjeta **⭐ Crear lead**. Debajo hay tres pestañas: **Cliente** (resumen de la IA, tareas sugeridas y datos), **Seguimiento** (próximo contacto, tareas y notas) y **Ajustes** (IA, asignación y etiquetas).
+- **Datos durante la charla:** el agente usa la herramienta `guardar_datos` para ir llenando nombre, correo, ciudad, certificación, objetivo, forma de pago, fecha de inicio, dudas y nivel de interés. Cuando el contacto se pone 🔥 caliente, avisa al equipo. **El agente ya no crea leads.**
+- **Resumen automático:** cuando una charla lleva 3 minutos sin mensajes nuevos, la IA resume la conversación y propone de 1 a 3 tareas y un seguimiento. Se puede rehacer con "Actualizar".
+- **Avisos:** cuando vence una tarea o llega la fecha de un seguimiento, se notifica a la persona asignada, o a los administradores si no hay nadie asignado.
+- **Crear lead:** crea el `promo_leads` con los datos de la ficha (el correo es opcional) en estado *Contactado*. Recién ahí el lead aparece en el **Pipeline** (`#/pipeline`), un tablero con las columnas Nuevos, Contactados, En checkout, Pagados y Descartados. Las tarjetas se arrastran entre columnas; para pasar a Pagado hay que confirmar el pago en Inscripciones.
