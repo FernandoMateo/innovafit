@@ -531,7 +531,7 @@ async function setupCollections() {
   // Inscripciones (leads) que deja la landing de la promoción. Solo el servidor las crea.
   // El estado "pagado" lo pone únicamente el servidor (webhook de pago o confirmación del equipo
   // por /api/admin/promo-leads/:id/paid), porque ahí se dispara el evento Purchase de Meta.
-  await upsertCollection({
+  const promoLeads = await upsertCollection({
     name: "promo_leads",
     type: "base",
     fields: [
@@ -546,7 +546,7 @@ async function setupCollections() {
       { name: "isTrainer", type: "select", values: ["si", "no"], maxSelect: 1 },
       { name: "infoNeeded", type: "text", max: 1500 },
       { name: "promotion", type: "relation", collectionId: promotions.id, maxSelect: 1, cascadeDelete: false },
-      { name: "source", type: "select", values: ["formulario", "checkout"], maxSelect: 1 },
+      { name: "source", type: "select", values: ["formulario", "checkout", "whatsapp", "instagram"], maxSelect: 1 },
       { name: "status", type: "select", values: ["nuevo", "contactado", "en_checkout", "pagado", "descartado"], maxSelect: 1 },
       { name: "utm_source", type: "text", max: 200 },
       { name: "utm_medium", type: "text", max: 200 },
@@ -605,6 +605,190 @@ async function setupCollections() {
     createRule: ADMIN,
     updateRule: ADMIN,
     deleteRule: ADMIN,
+  });
+
+  await setupMessaging(users.id, promoLeads.id);
+}
+
+// Módulo Mensajes (WhatsApp e Instagram por Zernio, agente IA, flujos, avisos y el clon).
+// Ajustes y claves no tienen reglas: solo el servidor los lee. La bandeja la ve el equipo
+// (en tiempo real); todo lo demás lo maneja el servidor.
+async function setupMessaging(usersId, leadsId) {
+  const none = { listRule: null, viewRule: null, createRule: null, updateRule: null, deleteRule: null };
+  await upsertCollection({
+    name: "msg_settings", type: "base", ...none,
+    fields: [{ name: "key", type: "text", required: true, max: 80 }, { name: "value", type: "json", maxSize: 2000000 }, ...created()],
+    indexes: ["CREATE UNIQUE INDEX idx_msg_settings_key ON msg_settings (key)"],
+  });
+  await upsertCollection({
+    name: "msg_secrets", type: "base", ...none,
+    fields: [
+      { name: "provider", type: "text", required: true, max: 40 },
+      { name: "secret", type: "text", max: 2000 },
+      { name: "label", type: "text", max: 2000 },
+      { name: "last4", type: "text", max: 8 },
+      ...created(),
+    ],
+    indexes: ["CREATE UNIQUE INDEX idx_msg_secrets_provider ON msg_secrets (provider)"],
+  });
+  const convs = await upsertCollection({
+    name: "wa_conversations", type: "base",
+    fields: [
+      { name: "zid", type: "text", required: true, max: 120 },
+      { name: "account", type: "text", max: 120 },
+      { name: "platform", type: "select", values: ["whatsapp", "instagram"], maxSelect: 1 },
+      { name: "phone", type: "text", max: 30 },
+      { name: "username", type: "text", max: 80 },
+      { name: "name", type: "text", max: 160 },
+      { name: "picture", type: "text", max: 1000 },
+      { name: "status", type: "select", values: ["open", "done"], maxSelect: 1 },
+      { name: "unread", type: "number" },
+      { name: "last_text", type: "text", max: 300 },
+      { name: "last_at", type: "date" },
+      { name: "last_dir", type: "select", values: ["in", "out"], maxSelect: 1 },
+      { name: "window_until", type: "date" },
+      { name: "ai_mode", type: "select", values: ["auto", "on", "off"], maxSelect: 1 },
+      { name: "handoff", type: "bool" },
+      { name: "handoff_reason", type: "text", max: 400 },
+      { name: "assignee", type: "relation", collectionId: usersId, maxSelect: 1, cascadeDelete: false },
+      { name: "student", type: "relation", collectionId: usersId, maxSelect: 1, cascadeDelete: false },
+      { name: "lead", type: "relation", collectionId: leadsId, maxSelect: 1, cascadeDelete: false },
+      { name: "tags", type: "json", maxSize: 20000 },
+      { name: "interest", type: "text", max: 200 },
+      { name: "notes", type: "text", max: 3000 },
+      { name: "flow_state", type: "json", maxSize: 20000 },
+      ...created(),
+    ],
+    indexes: [
+      "CREATE UNIQUE INDEX idx_wac_zid ON wa_conversations (zid)",
+      "CREATE INDEX idx_wac_last ON wa_conversations (last_at)",
+      "CREATE INDEX idx_wac_phone ON wa_conversations (phone)",
+    ],
+    listRule: TEAM, viewRule: TEAM, createRule: null, updateRule: null, deleteRule: null,
+  });
+  await upsertCollection({
+    name: "wa_messages", type: "base",
+    fields: [
+      { name: "conversation", type: "relation", collectionId: convs.id, maxSelect: 1, cascadeDelete: true, required: true },
+      { name: "zid", type: "text", max: 160 },
+      { name: "dir", type: "select", values: ["in", "out"], maxSelect: 1 },
+      // contact: el contacto · inbox: alguien del equipo desde el panel · agent: la IA · flow: un flujo
+      // reach: un aviso automático o una difusión · phone: desde el celular · zernio: otra vía de Zernio
+      { name: "via", type: "select", values: ["contact", "inbox", "agent", "flow", "reach", "phone", "zernio", "clone"], maxSelect: 1 },
+      { name: "author", type: "relation", collectionId: usersId, maxSelect: 1, cascadeDelete: false },
+      { name: "text", type: "text", max: 8000 },
+      { name: "attachments", type: "json", maxSize: 20000 },
+      { name: "status", type: "select", values: ["received", "sending", "sent", "delivered", "read", "failed"], maxSelect: 1 },
+      { name: "error", type: "text", max: 500 },
+      { name: "transcript", type: "text", max: 8000 },
+      { name: "transcript_engine", type: "text", max: 40 },
+      { name: "transcript_error", type: "text", max: 500 },
+      { name: "at", type: "date" },
+      ...created(),
+    ],
+    indexes: [
+      "CREATE INDEX idx_wam_conv ON wa_messages (conversation, at)",
+      "CREATE INDEX idx_wam_zid ON wa_messages (zid)",
+    ],
+    listRule: TEAM, viewRule: TEAM, createRule: null, updateRule: null, deleteRule: null,
+  });
+  await upsertCollection({
+    name: "wa_flows", type: "base", ...none,
+    fields: [
+      { name: "name", type: "text", required: true, max: 120 },
+      { name: "description", type: "text", max: 400 },
+      { name: "enabled", type: "bool" },
+      { name: "trigger", type: "json", maxSize: 20000 },
+      { name: "steps", type: "json", maxSize: 200000 },
+      { name: "runs", type: "number" },
+      { name: "last_run", type: "date" },
+      ...created(),
+    ],
+  });
+  await upsertCollection({
+    name: "wa_jobs", type: "base", ...none,
+    fields: [
+      { name: "kind", type: "select", values: ["agent", "flow"], maxSelect: 1 },
+      { name: "conversation", type: "relation", collectionId: convs.id, maxSelect: 1, cascadeDelete: true },
+      { name: "message", type: "text", max: 30 },
+      { name: "flow", type: "text", max: 30 },
+      { name: "step", type: "number" },
+      { name: "log", type: "json", maxSize: 200000 },
+      { name: "run_at", type: "date" },
+      { name: "status", type: "select", values: ["pending", "running", "done", "skipped", "failed"], maxSelect: 1 },
+      { name: "error", type: "text", max: 500 },
+      ...created(),
+    ],
+    indexes: ["CREATE INDEX idx_waj_due ON wa_jobs (status, run_at)"],
+  });
+  await upsertCollection({
+    name: "ai_memory", type: "base", ...none,
+    fields: [{ name: "key", type: "text", required: true, max: 120 }, { name: "summary", type: "text", max: 8000 }, { name: "turns", type: "number" }, ...created()],
+    indexes: ["CREATE UNIQUE INDEX idx_ai_memory_key ON ai_memory (key)"],
+  });
+  await upsertCollection({
+    name: "team_notifications", type: "base",
+    fields: [
+      { name: "user", type: "relation", collectionId: usersId, maxSelect: 1, cascadeDelete: true },
+      { name: "title", type: "text", max: 200 },
+      { name: "body", type: "text", max: 1000 },
+      { name: "url", type: "text", max: 300 },
+      { name: "read", type: "bool" },
+      ...created(),
+    ],
+    indexes: ["CREATE INDEX idx_tn_user ON team_notifications (user, created)"],
+    listRule: "user = @request.auth.id", viewRule: "user = @request.auth.id", createRule: null,
+    updateRule: "user = @request.auth.id", deleteRule: "user = @request.auth.id",
+  });
+  await upsertCollection({
+    name: "reach_log", type: "base", ...none,
+    fields: [
+      { name: "key", type: "text", required: true, max: 160 },
+      { name: "kind", type: "text", max: 40 },
+      { name: "phone", type: "text", max: 30 },
+      { name: "name", type: "text", max: 160 },
+      { name: "ok", type: "bool" },
+      { name: "detail", type: "text", max: 500 },
+      ...created(),
+    ],
+    indexes: ["CREATE UNIQUE INDEX idx_reach_key ON reach_log (key)"],
+  });
+  await upsertCollection({
+    name: "msg_trash", type: "base", ...none,
+    fields: [
+      { name: "col", type: "text", max: 60 },
+      { name: "rid", type: "text", max: 30 },
+      { name: "label", type: "text", max: 300 },
+      { name: "data", type: "json", maxSize: 2000000 },
+      { name: "restored", type: "bool" },
+      ...created(),
+    ],
+  });
+  await upsertCollection({
+    name: "clone_log", type: "base", ...none,
+    fields: [
+      { name: "channel", type: "select", values: ["telegram", "whatsapp", "panel"], maxSelect: 1 },
+      { name: "dir", type: "select", values: ["in", "out"], maxSelect: 1 },
+      { name: "text", type: "text", max: 8000 },
+      { name: "meta", type: "json", maxSize: 50000 },
+      ...created(),
+    ],
+    indexes: ["CREATE INDEX idx_clone_log_created ON clone_log (created)"],
+  });
+  // Entrenamiento del clon: lecciones que arma la IA a partir de los audios (o textos) del admin.
+  await upsertCollection({
+    name: "clone_knowledge", type: "base", ...none,
+    fields: [
+      { name: "title", type: "text", max: 160 },
+      { name: "content", type: "text", max: 12000 },
+      { name: "transcript", type: "text", max: 20000 },
+      { name: "source", type: "select", values: ["audio", "texto"], maxSelect: 1 },
+      { name: "engine", type: "text", max: 40 },
+      { name: "share_agent", type: "bool" },
+      { name: "active", type: "bool" },
+      { name: "replaced_by", type: "text", max: 30 },
+      ...created(),
+    ],
   });
 }
 

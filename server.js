@@ -746,6 +746,10 @@ app.post("/api/inscriptions/:id/cancel", express.json({ limit: "4kb" }), async (
 /* ---------- Landing de promociones (/black-friday) e Inscripciones ---------- */
 require("./lib/promo-routes")(app, { authUser });
 
+/* ---------- Mensajes: WhatsApp/Instagram (Zernio), agente IA, flujos, avisos y el clon ---------- */
+const mensajes = require("./lib/msg/routes");
+mensajes(app, { authUser });
+
 /* ---------- Páginas ---------- */
 app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"] }));
 app.use((req, res) => res.status(404).sendFile(path.join(__dirname, "public", "index.html")));
@@ -759,6 +763,7 @@ function listen() {
       console.log("  Campus      http://localhost:" + env.PORT + "/campus");
       console.log("  Admin       http://localhost:" + env.PORT + "/admin");
       monitor.start();
+      mensajes.start();
       resolve(server);
     });
     server.on("error", (err) => {

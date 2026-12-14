@@ -65,6 +65,27 @@ UTM: se guardan los 5 (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`
 3. Configurá el webhook de pago: `POST https://campusinnovafit.tech/api/promo/payment` con cuerpo JSON `{"ref":"<folio>","status":"paid","amount":123.45,"currency":"USD","orderId":"…"}` y la cabecera `x-signature: sha256=<HMAC-SHA256 del cuerpo con PAYMENT_WEBHOOK_SECRET>` (o `x-webhook-token: <PAYMENT_WEBHOOK_SECRET>` si la pasarela no firma). Si la pasarela manda otro formato, se adapta en `lib/promo-routes.js` (ruta `/api/promo/payment`).
 4. Sin URL de checkout, "Comprar" deja la inscripción en "En checkout" y abre WhatsApp con el folio.
 
+## Mensajes (WhatsApp, Instagram, agente IA y Mi clon)
+
+Sección **Mensajes** del panel (`lib/msg/` en el servidor, `public/js/admin-mensajes.js` en el panel). Los asesores ven solo la Bandeja; el admin ve todo.
+
+- **Bandeja**: conversaciones de WhatsApp e Instagram en tiempo real, respuesta desde el panel, sugerencia con IA, transcripción de audios, asignación, etiquetas, notas y registro del contacto como lead de promo.
+- **Agente IA**: responde con el catálogo de certificaciones, las promociones activas (con su FAQ) y la ficha del contacto; deriva a un asesor cuando lo piden. Reglas de a quién, cuándo y con qué tono.
+- **Flujos**: disparador (cualquier mensaje, primer mensaje, palabras clave) y pasos (filtro, espera, mensaje, IA, etiqueta, asignar, avisar, modo IA, interés, resolver).
+- **Avisos**: automáticos cada 10 min (bienvenida al lead, checkout sin pagar, pago validado, resultado de la evaluación, ticket respondido) y **difusión** a un segmento. Fuera de la ventana de 24 h usan plantillas aprobadas por Meta (se crean con un botón).
+- **Mi clon**: asistente personal del admin por Telegram (bot propio vinculado con un código de un uso) y por WhatsApp (escribiendo al número de InnovaFit desde un número propio). Consulta todo el sistema, propone cambios que se confirman con un “sí”, recuerda datos, programa recordatorios, manda el resumen de la mañana y vigila lo importante. Lo que borra queda 30 días en la papelera.
+- **Entrenamiento del clon**: el admin le explica cómo trabaja con audios (por Telegram o WhatsApp con `/entrenar` … `/listo`, un audio que empiece con “aprendé que…”, o grabando/subiendo audios en Mi clon). Cada audio se transcribe y la IA lo convierte en una lección (colección `clone_knowledge`) que el clon respeta siempre; si contradice una anterior, la reemplaza. Cada lección se puede editar, olvidar o compartir con el agente de WhatsApp.
+
+Puesta en marcha (todo desde **Mensajes → Conexión**, las claves quedan solo en el servidor):
+
+1. Crear una cuenta de InnovaFit en [zernio.com](https://zernio.com), conectar allá el número de WhatsApp Business (y la cuenta de Instagram) y pegar la **API key**.
+2. Elegir el número y la cuenta: el webhook `https://campusinnovafit.tech/webhooks/zernio` se registra solo (firmado con HMAC).
+3. Cargar al menos una clave de IA (Gemini, OpenAI, xAI o Groq). Groq también transcribe audios.
+4. En **Avisos**, crear las plantillas en Meta y esperar la aprobación.
+5. Para el clon: crear un bot con @BotFather, pegar el token en **Mi clon** y vincular el chat con el link de un uso. Opcional: clave de ElevenLabs para notas de voz.
+
+`PUBLIC_URL` (o `APP_DOMAIN`) define la dirección pública que usan los webhooks; por defecto `https://campusinnovafit.tech`. `MSG_TZ` cambia la zona horaria (por defecto `America/Mexico_City`) y `WA_TEMPLATE_LANG` el idioma de las plantillas (`es_MX`).
+
 ## Instalación
 
 Requiere Node 20.12 o superior.

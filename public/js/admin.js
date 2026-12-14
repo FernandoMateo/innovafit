@@ -2189,6 +2189,7 @@
       set("ventas", nuevas.totalItems + validar.totalItems);
       pb.collection("promo_leads").getList(1, 1, {filter:'status = "nuevo"', fields:"id"}).then((r) => set("inscripciones", r.totalItems)).catch(() => {});
       set("soporte", tickets.totalItems);
+      pb.collection("wa_conversations").getList(1, 1, {filter:"unread > 0 && status = 'open'", fields:"id"}).then((r) => set("mensajes", r.totalItems)).catch(() => {});
     }catch{}
     if(isAdmin()) api("/api/admin/status").then((r) => setSysDot(r.status)).catch(() => {});
   }
@@ -2429,16 +2430,18 @@
     fmtDate, fmtDateTime, waLink, initials, isAdmin, money, toDate, todayISO, nowPb};
 
   /* ---------- Router ---------- */
-  // Los asesores solo ven ventas, inscripciones de la landing, soporte y el manual.
-  const AGENT_SECTIONS = ["ventas", "inscripciones", "soporte", "manual"];
+  // Los asesores solo ven ventas, inscripciones de la landing, la bandeja de mensajes, soporte y el manual.
+  const AGENT_SECTIONS = ["ventas", "inscripciones", "mensajes", "soporte", "manual"];
   async function route(keepModal){
     let [, section = isAdmin() ? "resumen" : "ventas", id] = (location.hash.match(/^#\/([^/]+)(?:\/([^/]+))?/) || []);
     if(!isAdmin() && !AGENT_SECTIONS.includes(section)) section = "ventas";
     document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === section));
     moveRailIndicator();
     if(!keepModal) refreshBadges();
+    if(section !== "mensajes") window.AdminMensajes?.leave();
     try{
       if(section === "ventas") await renderVentas();
+      else if(section === "mensajes") await AdminMensajes.render(id);
       else if(section === "inscripciones") await AdminPromo.renderLeads(id);
       else if(section === "promociones" && isAdmin()) await AdminPromo.renderPromos(id);
       else if(section === "finanzas") await renderFinanzas();

@@ -1,0 +1,1044 @@
+// Admin → Mensajes: bandeja de WhatsApp e Instagram (por Zernio) en tiempo real, agente IA,
+// flujos, avisos y difusión, Mi clon (Telegram + WhatsApp) y conexión.
+// Los asesores ven solo la Bandeja; el resto es del admin. Las claves nunca llegan acá.
+(function(){
+  "use strict";
+  const {pb, esc, errMsg} = UI;
+  const K = () => window.AdminKit;
+  const $ = (id) => document.getElementById(id);
+
+  /* ---------- utilidades ---------- */
+  async function call(method, path, body){
+    const r = await fetch("/api/msg" + path, {
+      method, headers: {"content-type": "application/json", Authorization: pb.authStore.token || ""},
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if(!r.ok) throw Object.assign(new Error(data.message || "Error " + r.status), {status: r.status, data});
+    return data;
+  }
+  const get = (p) => call("GET", p);
+  const post = (p, b) => call("POST", p, b || {});
+  const put = (p, b) => call("PUT", p, b || {});
+  const patch = (p, b) => call("PATCH", p, b || {});
+  const del = (p) => call("DELETE", p);
+  const ok = (...a) => K().ok(...a);
+  const fail = (e) => K().fail(e);
+  const isAdmin = () => pb.authStore.record?.role === "admin";
+  const toD = (v) => (v ? new Date(String(v).replace(" ", "T")) : null);
+  const ini = (n) => String(n || "?").replace(/[^\p{L}\p{N} ]/gu, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "?";
+  const hhmm = (d) => d.toLocaleTimeString("es-MX", {hour: "2-digit", minute: "2-digit"});
+  function shortTime(v){
+    const d = toD(v); if(!d) return "";
+    const now = new Date();
+    if(d.toDateString() === now.toDateString()) return hhmm(d);
+    if((now - d) / 864e5 < 6) return d.toLocaleDateString("es-MX", {weekday: "short"});
+    return d.toLocaleDateString("es-MX", {day: "2-digit", month: "2-digit"});
+  }
+  function dayLabel(d){
+    const t = new Date(); const y = new Date(Date.now() - 864e5);
+    if(d.toDateString() === t.toDateString()) return "Hoy";
+    if(d.toDateString() === y.toDateString()) return "Ayer";
+    return d.toLocaleDateString("es-MX", {weekday: "long", day: "numeric", month: "long"});
+  }
+  const who = (c) => c.name || (c.username ? "@" + c.username : c.phone ? "+" + c.phone : "Contacto");
+  const sw = (id, on, sm) => `<label class="mx-switch${sm ? " sm" : ""}"><input type="checkbox" id="${id}"${on ? " checked" : ""}><i></i></label>`;
+  const busy = async (btn, fn) => { const t = btn.textContent; btn.disabled = true; btn.textContent = "…"; try{ return await fn(); } finally{ btn.disabled = false; btn.textContent = t; } };
+  const ICON = {
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20l1.3-3.9A8.5 8.5 0 1112 20.5a8.4 8.4 0 01-4.2-1.1z"/></svg>',
+  };
+
+  /* ---------- estado ---------- */
+  const S = {me: null, tab: "bandeja", unsub: [], timers: [], list: [], filter: "all", q: "", cur: null, team: null, programs: null, page: 1, hasMore: false};
+  function leave(){
+    S.unsub.forEach((u) => { try{ u(); }catch{} });
+    S.unsub = [];
+    S.timers.forEach(clearInterval);
+    S.timers = [];
+    S.cur = null;
+    if(S.rec){ S.rec._cancel = true; try{ S.rec.stop(); }catch{} S.rec = null; }
+  }
+
+  const TABS = [["bandeja", "Bandeja"], ["agente", "Agente IA"], ["flujos", "Flujos"], ["avisos", "Avisos"], ["clon", "Mi clon"], ["conexion", "Conexión"]];
+
+  async function render(id){
+    leave();
+    const [tab, query] = String(id || "bandeja").split("?");
+    S.tab = TABS.some((t) => t[0] === tab) ? tab : "bandeja";
+    if(!isAdmin()) S.tab = "bandeja";
+    const params = new URLSearchParams(query || "");
+    const {view} = K();
+    S.me = await get("/me");
+    view.innerHTML = `
+      <div class="head"><div><span class="eyebrow">WhatsApp e Instagram</span><h1>Mensajes</h1></div>
+        <div class="actions"><span class="mx-live" id="mxLive"><i></i><span>Conectando…</span></span></div></div>
+      ${isAdmin() ? `<nav class="mx-tabs">${TABS.map(([k, l]) => `<a href="#/mensajes/${k}" class="${k === S.tab ? "on" : ""}">${l}</a>`).join("")}</nav>` : ""}
+      <div id="mxBody"></div>`;
+    const body = $("mxBody");
+    if(S.tab === "bandeja") await renderInbox(body, params.get("c"));
+    else if(S.tab === "agente") await renderAgent(body);
+    else if(S.tab === "flujos") await renderFlows(body);
+    else if(S.tab === "avisos") await renderReach(body);
+    else if(S.tab === "clon") await renderClone(body);
+    else if(S.tab === "conexion") await renderConnect(body);
+    setLive(S.tab === "bandeja" ? null : !!(S.me.whatsapp || S.me.instagram));
+  }
+  function setLive(on, label){
+    const el = $("mxLive"); if(!el) return;
+    if(on === null) return;
+    el.classList.toggle("on", !!on);
+    el.querySelector("span").textContent = label || (on ? "Conectado" : "Sin conectar");
+  }
+
+  /* =====================================================
+     BANDEJA
+     ===================================================== */
+  const FILTERS = [["all", "Abiertas"], ["unread", "Sin leer"], ["handoff", "Piden asesor"], ["mine", "Mías"], ["ai", "Con IA"], ["ig", "Instagram"], ["done", "Resueltas"]];
+  function listFilter(){
+    const f = {
+      all: "status = 'open'", unread: "unread > 0", handoff: "handoff = true && status = 'open'",
+      mine: pb.filter("assignee = {:u}", {u: pb.authStore.record.id}), ai: "ai_mode = 'on'", ig: "platform = 'instagram'", done: "status = 'done'",
+    }[S.filter] || "";
+    const q = S.q.trim();
+    const qf = q ? pb.filter("(name ~ {:q} || phone ~ {:q} || username ~ {:q} || last_text ~ {:q})", {q}) : "";
+    return [f, qf].filter(Boolean).join(" && ");
+  }
+
+  async function renderInbox(body, openId){
+    const anyConv = await pb.collection("wa_conversations").getList(1, 1, {fields: "id"}).catch(() => ({totalItems: 0}));
+    if(!anyConv.totalItems && !(S.me.whatsapp || S.me.instagram)){
+      body.innerHTML = `<div class="card mx-setup"><span class="eyebrow">Primer paso</span><h2>Conectá el WhatsApp de InnovaFit</h2>
+        <p>La bandeja recibe los mensajes de WhatsApp e Instagram en tiempo real a través de Zernio. Cuando esté conectada, acá vas a ver cada charla, responder y dejar que el agente IA atienda.</p>
+        ${isAdmin() ? `<a class="btn btn-primary" href="#/mensajes/conexion">Ir a Conexión</a>` : `<p class="muted">Pedile al administrador que conecte la cuenta en Mensajes → Conexión.</p>`}</div>`;
+      setLive(false);
+      return;
+    }
+    [S.team, S.programs] = await Promise.all([S.team || get("/team").catch(() => []), S.programs || get("/programs").catch(() => [])]);
+    body.innerHTML = `
+      <div class="mx-inbox" id="mxInbox">
+        <section class="mx-list">
+          <div class="mx-list-h">
+            <input class="input" id="mxQ" type="search" placeholder="Buscar nombre, número o mensaje…" value="${esc(S.q)}">
+            <div class="mx-filters" id="mxFilters">${FILTERS.map(([k, l]) => `<button data-f="${k}" class="${k === S.filter ? "on" : ""}">${l}</button>`).join("")}</div>
+          </div>
+          <div class="mx-convs" id="mxConvs"><div class="mx-empty"><div class="spinner" style="margin:0 auto"></div></div></div>
+        </section>
+        <section class="mx-thread" id="mxThread"><div class="mx-thread-empty"><div>${ICON.chat}<p>Elegí una conversación para verla.</p></div></div></section>
+        <aside class="mx-side" id="mxSide" hidden></aside>
+      </div>`;
+    $("mxInbox").classList.add("no-side");
+    let t;
+    $("mxQ").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { S.q = e.target.value; loadList(); }, 300); };
+    $("mxFilters").onclick = (e) => {
+      const b = e.target.closest("button[data-f]"); if(!b) return;
+      S.filter = b.dataset.f;
+      $("mxFilters").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      loadList();
+    };
+    $("mxConvs").onclick = (e) => {
+      const c = e.target.closest("[data-c]");
+      if(c) openConv(c.dataset.c);
+      if(e.target.closest("#mxMore")){ S.page++; loadList(true); }
+    };
+    await loadList();
+    // tiempo real
+    try{
+      let reload;
+      const u1 = await pb.collection("wa_conversations").subscribe("*", (ev) => {
+        clearTimeout(reload); reload = setTimeout(() => loadList(false, true), 350);
+        if(S.cur && ev.record.id === S.cur.id){ S.cur = ev.record; if(ev.action === "delete") closeThread(); else { paintHead(); paintSide(); } }
+      });
+      const u2 = await pb.collection("wa_messages").subscribe("*", (ev) => {
+        if(!S.cur || ev.record.conversation !== S.cur.id) return;
+        upsertBubble(ev.record);
+        if(ev.action === "create" && ev.record.dir === "in") post("/conversations/" + S.cur.id + "/read").catch(() => {});
+      });
+      S.unsub.push(u1, u2);
+      setLive(true, "En vivo");
+    }catch{ setLive(false, "Sin tiempo real"); }
+    if(openId) openConv(openId);
+  }
+
+  async function loadList(more, quiet){
+    if(!more) S.page = 1;
+    const box = $("mxConvs"); if(!box) return;
+    try{
+      const r = await pb.collection("wa_conversations").getList(S.page, 50, {sort: "-last_at", filter: listFilter(), expand: "assignee"});
+      S.list = more ? [...S.list, ...r.items] : r.items;
+      S.hasMore = r.page < r.totalPages;
+    }catch(err){ if(!quiet) box.innerHTML = `<div class="mx-empty">${esc(errMsg(err))}</div>`; return; }
+    box.innerHTML = S.list.length ? S.list.map(convItem).join("") + (S.hasMore ? `<button class="mx-more" id="mxMore">Ver más</button>` : "")
+      : `<div class="mx-empty">${S.q ? "Nada coincide con la búsqueda." : S.filter === "all" ? "No hay conversaciones abiertas. 🎉" : "No hay conversaciones acá."}</div>`;
+  }
+  function convItem(c){
+    const ig = c.platform === "instagram";
+    const pic = c.picture ? ` style="background-image:url('${esc(c.picture)}');color:transparent"` : "";
+    return `<div class="mx-conv${c.unread ? " unread" : ""}${S.cur && S.cur.id === c.id ? " on" : ""}" data-c="${c.id}">
+      <div class="avatar"${pic}>${esc(ini(who(c)))}<span class="pf ${ig ? "ig" : "wa"}">${ig ? "◎" : "✆"}</span></div>
+      <b>${esc(who(c))}</b><time>${shortTime(c.last_at)}</time>
+      <p>${c.last_dir === "out" ? "↪ " : ""}${esc(c.last_text || "")}</p>
+      <span class="flags">${c.handoff ? '<span class="mx-flag hand">asesor</span>' : c.ai_mode === "on" ? '<span class="mx-flag ai">IA</span>' : ""}${c.unread ? `<span class="n">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}</span>
+    </div>`;
+  }
+
+  function closeThread(){
+    S.cur = null;
+    $("mxInbox")?.classList.remove("has-conv", "side-open");
+    $("mxInbox")?.classList.add("no-side");
+    $("mxSide").hidden = true;
+    $("mxThread").innerHTML = `<div class="mx-thread-empty"><div>${ICON.chat}<p>Elegí una conversación para verla.</p></div></div>`;
+    history.replaceState(null, "", "#/mensajes/bandeja");
+  }
+
+  async function openConv(id){
+    let c;
+    try{ c = await pb.collection("wa_conversations").getOne(id); }catch(err){ return fail(err); }
+    S.cur = c;
+    history.replaceState(null, "", "#/mensajes/bandeja?c=" + id);
+    document.querySelectorAll(".mx-conv").forEach((x) => x.classList.toggle("on", x.dataset.c === id));
+    const inbox = $("mxInbox");
+    inbox.classList.add("has-conv");
+    inbox.classList.remove("no-side");
+    $("mxSide").hidden = false;
+    $("mxThread").innerHTML = `
+      <div class="mx-th-h" id="mxHead"></div>
+      <div class="mx-msgs" id="mxMsgs"><div class="mx-empty"><div class="spinner" style="margin:0 auto"></div></div></div>
+      <div id="mxWin"></div>
+      <div class="mx-compose">
+        <textarea class="input" id="mxText" rows="1" placeholder="Escribí un mensaje… (Enter envía, Shift+Enter nueva línea)"></textarea>
+        <div class="row"><span class="muted" id="mxHint"></span>
+          <button class="btn btn-ghost btn-sm" id="mxSuggest" title="La IA propone una respuesta (no la manda)">✨ Sugerir</button>
+          <button class="btn btn-primary btn-sm" id="mxSend">Enviar</button></div>
+      </div>`;
+    paintHead(); paintSide();
+    const ta = $("mxText");
+    ta.oninput = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };
+    ta.onkeydown = (e) => { if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); } };
+    $("mxSend").onclick = send;
+    $("mxSuggest").onclick = (e) => busy(e.currentTarget, async () => {
+      try{ const r = await post("/conversations/" + c.id + "/suggest", {}); ta.value = r.text || ""; ta.oninput(); ta.focus(); if(!r.text) ok("Nada para sugerir", "La IA cree que no hace falta responder."); }
+      catch(err){ fail(err); }
+    });
+    await loadMessages(c);
+    if(c.unread) post("/conversations/" + c.id + "/read").catch(() => {});
+  }
+
+  function paintHead(){
+    const c = S.cur, h = $("mxHead"); if(!c || !h) return;
+    const ig = c.platform === "instagram";
+    const pic = c.picture ? ` style="background-image:url('${esc(c.picture)}');color:transparent"` : "";
+    h.innerHTML = `<button class="mx-icon-btn mx-back" id="mxBack" aria-label="Volver">${ICON.back}</button>
+      <div class="avatar"${pic}>${esc(ini(who(c)))}</div>
+      <div class="grow"><b>${esc(who(c))}</b><small>${ig ? "Instagram" + (c.username ? " · @" + esc(c.username) : "") : "WhatsApp · +" + esc(c.phone || "")}${c.status === "done" ? " · resuelta" : ""}</small></div>
+      ${c.handoff ? '<span class="badge bad">Pide asesor</span>' : c.ai_mode === "on" ? '<span class="badge good">IA siempre</span>' : c.ai_mode === "off" ? '<span class="badge">IA apagada</span>' : ""}
+      <button class="mx-icon-btn" id="mxInfo" aria-label="Datos del contacto">${ICON.info}</button>`;
+    $("mxBack").onclick = closeThread;
+    $("mxInfo").onclick = () => $("mxInbox").classList.toggle("side-open");
+    const win = $("mxWin");
+    if(win){
+      const closed = c.window_until ? toD(c.window_until) < new Date() : !c.last_at || c.last_dir === "out";
+      win.innerHTML = closed && c.last_at ? `<div class="mx-window">${ig ? "Pasaron más de 24 h desde su último mensaje: como asesor podés responder hasta 7 días." : "Pasaron más de 24 h desde su último mensaje: WhatsApp solo deja escribirle con una plantilla aprobada (Avisos → Difusión), hasta que vuelva a escribir."}</div>` : "";
+    }
+    const hint = $("mxHint");
+    if(hint) hint.textContent = c.ai_mode === "off" || c.handoff ? "La IA no responde en esta charla." : S.me.agentOn || c.ai_mode === "on" ? "Si respondés vos, el agente no contesta este mensaje." : "";
+  }
+
+  async function loadMessages(c){
+    const box = $("mxMsgs");
+    let r = await pb.collection("wa_messages").getList(1, 120, {filter: pb.filter("conversation = {:c}", {c: c.id}), sort: "-at"});
+    if(!r.items.length && c.zid){
+      await post("/conversations/" + c.id + "/history").catch(() => {});
+      r = await pb.collection("wa_messages").getList(1, 120, {filter: pb.filter("conversation = {:c}", {c: c.id}), sort: "-at"});
+    }
+    if(!S.cur || S.cur.id !== c.id) return;
+    const items = r.items.reverse();
+    box.innerHTML = items.length ? "" : `<div class="mx-empty">Todavía no hay mensajes.</div>`;
+    let last = "";
+    for(const m of items){
+      const d = toD(m.at || m.created);
+      if(d.toDateString() !== last){ last = d.toDateString(); box.insertAdjacentHTML("beforeend", `<div class="mx-day">${dayLabel(d)}</div>`); }
+      box.insertAdjacentHTML("beforeend", bubble(m));
+    }
+    box.scrollTop = box.scrollHeight;
+    box.onclick = async (e) => {
+      const b = e.target.closest("[data-tr]"); if(!b) return;
+      await busy(b, async () => { try{ upsertBubble(await post("/messages/" + b.dataset.tr + "/transcribe")); }catch(err){ fail(err); } });
+    };
+  }
+
+  const VIA = {agent: "IA", flow: "Flujo", reach: "Aviso", clone: "Clon", phone: "Celular", zernio: "Zernio"};
+  function bubble(m){
+    const out = m.dir === "out";
+    const atts = (m.attachments || []).map((a) => {
+      const url = esc(a.url || "");
+      if(/^image/.test(a.type) || /^image\//.test(a.mime || "")) return `<a class="mx-att" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="Imagen" loading="lazy"></a>`;
+      if(a.voice || a.type === "audio" || /^audio\//.test(a.mime || "")) return `<span class="mx-att"><audio controls preload="none" src="${url}"></audio></span>`;
+      return `<a class="mx-att" href="${url}" target="_blank" rel="noopener">📎 ${esc(a.name || a.type || "Adjunto")}</a>`;
+    }).join("");
+    const isAudio = (m.attachments || []).some((a) => a.voice || a.type === "audio" || /^audio\//.test(a.mime || ""));
+    const tr = m.transcript ? `<span class="mx-tr"><small>Transcripción${m.transcript_engine ? " · " + esc(m.transcript_engine) : ""}</small>${esc(m.transcript)}</span>`
+      : isAudio ? `<button class="btn btn-ghost btn-sm" data-tr="${m.id}" style="margin-top:4px">Transcribir</button>${m.transcript_error ? `<span class="err">${esc(m.transcript_error)}</span>` : ""}` : "";
+    const tick = !out ? "" : m.status === "failed" ? '<span class="tick failed">⚠</span>' : m.status === "read" ? '<span class="tick read">✓✓</span>' : m.status === "delivered" ? '<span class="tick">✓✓</span>' : '<span class="tick">✓</span>';
+    const d = toD(m.at || m.created);
+    return `<div class="mx-b ${out ? "out " + esc(m.via || "") : "in"}" data-m="${m.id}">${atts}${m.text ? esc(m.text) : ""}${tr}
+      <span class="meta">${out && VIA[m.via] ? `<span class="via">${VIA[m.via]}</span>` : ""}${hhmm(d)}${tick}</span>${m.status === "failed" && m.error ? `<span class="err">${esc(m.error)}</span>` : ""}</div>`;
+  }
+  function upsertBubble(m){
+    const box = $("mxMsgs"); if(!box) return;
+    const cur = box.querySelector(`[data-m="${m.id}"]`);
+    if(cur){ cur.outerHTML = bubble(m); return; }
+    box.querySelector(".mx-empty")?.remove();
+    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+    box.insertAdjacentHTML("beforeend", bubble(m));
+    if(near || m.dir === "out") box.scrollTop = box.scrollHeight;
+  }
+
+  async function send(){
+    const ta = $("mxText"), btn = $("mxSend");
+    const text = ta.value.trim();
+    if(!text || !S.cur) return;
+    btn.disabled = true;
+    try{
+      const m = await post("/conversations/" + S.cur.id + "/send", {text});
+      ta.value = ""; ta.oninput();
+      upsertBubble(m);
+    }catch(err){ fail(err); }
+    finally{ btn.disabled = false; ta.focus(); }
+  }
+
+  function paintSide(){
+    const c = S.cur, side = $("mxSide"); if(!c || !side) return;
+    const tags = c.tags || [];
+    const team = S.team || [];
+    side.innerHTML = `
+      ${c.handoff ? `<div class="mx-hand"><b>Pide un asesor</b><br>${esc(c.handoff_reason || "Pidió hablar con una persona.")}<div style="margin-top:8px"><button class="btn btn-ghost btn-sm" id="sdBack">Devolver a la IA</button></div></div>` : ""}
+      <h4>Respuestas de la IA</h4>
+      <div class="mx-seg3" id="sdAi">${[["auto", "Según reglas"], ["on", "Siempre"], ["off", "Nunca"]].map(([k, l]) => `<button data-v="${k}" class="${(c.ai_mode || "auto") === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <h4>Asignada a</h4>
+      <select class="input" id="sdAs"><option value="">Sin asignar</option>${team.map((u) => `<option value="${u.id}"${c.assignee === u.id ? " selected" : ""}>${esc(u.name || u.email)}${u.role === "agent" ? " (asesor)" : ""}</option>`).join("")}</select>
+      <h4>Etiquetas</h4>
+      <div class="mx-tags" id="sdTags">${tags.map((t) => `<span class="mx-tag">${esc(t)}<button data-rm="${esc(t)}" aria-label="Quitar">✕</button></span>`).join("") || '<span class="muted" style="font-size:12.5px">Sin etiquetas</span>'}</div>
+      <input class="input" id="sdTag" placeholder="Agregar etiqueta + Enter">
+      <h4>Le interesa</h4>
+      <input class="input" id="sdInt" value="${esc(c.interest || "")}" placeholder="Ej: Entrenador Personal ISSA">
+      <h4>Notas del equipo</h4>
+      <textarea class="input" id="sdNotes" placeholder="Solo las ve el equipo">${esc(c.notes || "")}</textarea>
+      <h4>En el sistema</h4>
+      <div id="sdLinks"><span class="muted" style="font-size:12.5px">Buscando…</span></div>
+      <div style="display:flex;gap:8px;margin-top:16px">
+        <button class="btn ${c.status === "done" ? "btn-ghost" : "btn-primary"} btn-sm" id="sdDone" style="flex:1">${c.status === "done" ? "Reabrir" : "✓ Marcar resuelta"}</button>
+      </div>`;
+    const save = (data) => patch("/conversations/" + c.id, data).then((r) => { S.cur = r; return r; }).catch(fail);
+    $("sdAi").onclick = (e) => { const b = e.target.closest("button[data-v]"); if(b) save({ai_mode: b.dataset.v}).then(() => { paintSide(); paintHead(); }); };
+    $("sdBack") && ($("sdBack").onclick = () => save({handoff: false, ai_mode: "auto"}).then(() => { paintSide(); paintHead(); }));
+    $("sdAs").onchange = (e) => save({assignee: e.target.value}).then(() => ok("Listo", "Conversación asignada."));
+    $("sdTags").onclick = (e) => { const b = e.target.closest("[data-rm]"); if(b) save({tags: tags.filter((t) => t !== b.dataset.rm)}).then(paintSide); };
+    $("sdTag").onkeydown = (e) => { if(e.key === "Enter" && e.target.value.trim()){ e.preventDefault(); save({tags: [...tags, e.target.value.trim()]}).then(paintSide); } };
+    $("sdInt").onchange = (e) => save({interest: e.target.value});
+    $("sdNotes").onchange = (e) => save({notes: e.target.value}).then(() => ok("Nota guardada"));
+    $("sdDone").onclick = () => save({status: c.status === "done" ? "open" : "done"}).then(() => { paintSide(); paintHead(); });
+    paintLinks(c);
+  }
+
+  async function paintLinks(c){
+    const box = $("sdLinks"); if(!box) return;
+    const [stu, lead] = await Promise.all([
+      c.student ? pb.collection("users").getOne(c.student, {fields: "id,name,email"}).catch(() => null) : null,
+      c.lead ? pb.collection("promo_leads").getOne(c.lead, {fields: "id,name,email,status,programTitle"}).catch(() => null) : null,
+    ]);
+    if(!$("sdLinks") || S.cur?.id !== c.id) return;
+    let html = "";
+    if(stu) html += `<a class="mx-link" href="#/alumnos"><small>Alumno del campus</small><b>${esc(stu.name || "")}</b><small>${esc(stu.email)}</small></a>`;
+    if(lead) html += `<a class="mx-link" href="#/inscripciones/${lead.id}"><small>Lead de promoción · ${esc(lead.status)}</small><b>${esc(lead.name)}</b><small>${esc(lead.programTitle || lead.email)}</small></a>`;
+    if(!stu && !lead) html += `<p class="muted" style="font-size:12.5px;margin:0 0 8px">No es alumno ni lead.</p>`;
+    if(!lead){
+      html += `<details class="mx-link"><summary style="cursor:pointer;font-weight:700">+ Registrar como lead</summary>
+        <div style="display:grid;gap:8px;margin-top:10px">
+          <input class="input" id="ldName" placeholder="Nombre" value="${esc(c.name || "")}">
+          <input class="input" id="ldEmail" type="email" placeholder="Correo (obligatorio)">
+          <select class="input" id="ldProg"><option value="">Certificación de interés…</option>${(S.programs || []).map((p) => `<option value="${p.id}">${esc(p.title)}</option>`).join("")}</select>
+          <button class="btn btn-primary btn-sm" id="ldGo">Registrar lead</button></div></details>`;
+    }
+    box.innerHTML = html;
+    const go = $("ldGo");
+    if(go) go.onclick = () => busy(go, async () => {
+      try{
+        const l = await post("/conversations/" + c.id + "/lead", {name: $("ldName").value, email: $("ldEmail").value, program: $("ldProg").value});
+        S.cur.lead = l.id; ok("Lead registrado", "Lo ves en Inscripciones."); paintLinks(S.cur);
+      }catch(err){ fail(err); }
+    });
+  }
+
+  /* =====================================================
+     AGENTE IA
+     ===================================================== */
+  const DAYS = ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
+  async function renderAgent(body){
+    const {cfg} = await get("/agent");
+    const st = await get("/status").catch(() => null);
+    const hasAI = st && st.providers.some((p) => p.connected);
+    let c = JSON.parse(JSON.stringify(cfg));
+    const lines = (a) => (a || []).join("\n");
+    body.innerHTML = `
+      ${!hasAI ? `<div class="card mx-card" style="margin-bottom:16px;border-color:rgba(255,201,60,.4)"><b>Falta una IA.</b> <span class="muted">Cargá una clave de Gemini, ChatGPT, Grok o Groq en <a href="#/mensajes/conexion" style="color:var(--yellow)">Conexión</a> para que el agente pueda responder.</span></div>` : ""}
+      <div class="mx-hero ${c.enabled ? "" : "off"}" id="agHero">
+        <div class="grow"><h2>${c.enabled ? "El agente está respondiendo" : "El agente está apagado"}</h2>
+        <p>Contesta los WhatsApp${c.instagram ? " y los directos de Instagram" : ""} con el catálogo, los precios y las promociones vigentes de InnovaFit. Si alguien pide un asesor, te avisa y se corre.</p></div>
+        ${sw("agOn", c.enabled)}
+      </div>
+      <div class="mx-grid">
+        <div class="card mx-card"><h3><span class="ic">💬</span>Cómo habla</h3><p class="sub">Su nombre y su tono con los contactos.</p>
+          <label class="field"><span>Se presenta como</span><input class="input" data-k="name" value="${esc(c.name)}"></label>
+          <div class="mx-row"><label class="field"><span>Tono</span><select class="input" data-k="tone">${[["cercano", "Cercano"], ["profesional", "Profesional"], ["formal", "Formal (usted)"], ["motivador", "Motivador"]].map(([v, l]) => `<option value="${v}"${c.tone === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field"><span>Idioma</span><select class="input" data-k="language">${[["auto", "El del contacto"], ["es", "Español"], ["en", "Inglés"], ["pt", "Portugués"]].map(([v, l]) => `<option value="${v}"${c.language === v ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">📚</span>Qué sabe</h3><p class="sub">Ya conoce las certificaciones publicadas con su precio, las promociones activas con su FAQ y la ficha de cada contacto (si es alumno, lead o hizo la evaluación). Sumale lo que no está en el sistema.</p>
+          <label class="field"><span>Sobre InnovaFit</span><textarea class="input" data-k="about" rows="4" placeholder="Horarios de atención, formas de pago, financiación, links útiles…">${esc(c.about)}</textarea></label>
+          <label class="field"><span>Reglas del equipo</span><textarea class="input" data-k="instructions" rows="4" placeholder="Ej: nunca ofrezcas descuentos extra. Si preguntan por factura, derivá a un asesor.">${esc(c.instructions)}</textarea></label>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">👥</span>A quién le responde</h3><p class="sub">En cada charla también podés forzarlo (Siempre / Nunca) desde la bandeja.</p>
+          <label class="field"><span>Responde a</span><select class="input" data-k="audience">${[["all", "Todos"], ["leads", "Solo contactos nuevos (no alumnos)"], ["students", "Solo alumnos"], ["list", "Solo los números de la lista"], ["manual", "Solo donde lo active a mano"]].map(([v, l]) => `<option value="${v}"${c.audience === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field" ${c.audience === "list" ? "" : "hidden"} id="agListF"><span>Lista (un número por línea)</span><textarea class="input" data-k="list" data-list rows="3">${esc(lines(c.list))}</textarea></label>
+          <label class="field"><span>Nunca responderle a (un número por línea)</span><textarea class="input" data-k="exclude" data-list rows="2">${esc(lines(c.exclude))}</textarea></label>
+          <div class="mx-opt"><div><b>Directos de Instagram</b><small>También responde por Instagram.</small></div>${sw("agIg", c.instagram, 1)}</div>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">🕘</span>Cuándo</h3><p class="sub">Hora de México (centro).</p>
+          <label class="field"><span>Horario</span><select class="input" data-k="schedule.mode">${[["always", "Siempre"], ["outside", "Solo fuera del horario de atención"], ["inside", "Solo dentro del horario"]].map(([v, l]) => `<option value="${v}"${c.schedule.mode === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <div id="agHours" ${c.schedule.mode === "always" ? "hidden" : ""}>
+            <div class="mx-row"><label class="field"><span>De</span><input class="input" type="time" data-k="schedule.from" value="${esc(c.schedule.from)}"></label><label class="field"><span>A</span><input class="input" type="time" data-k="schedule.to" value="${esc(c.schedule.to)}"></label></div>
+            <div class="mx-days" id="agDays">${DAYS.map((d, i) => `<button type="button" data-d="${i}" class="${c.schedule.days.includes(i) ? "on" : ""}">${d}</button>`).join("")}</div>
+          </div>
+          <div class="mx-row" style="margin-top:12px"><label class="field"><span>Espera antes de responder (seg)</span><input class="input" type="number" min="0" max="600" data-k="delay" value="${c.delay}"></label>
+          <label class="field"><span>Máx. respuestas por charla al día</span><input class="input" type="number" min="1" max="200" data-k="maxPerDay" value="${c.maxPerDay}"></label></div>
+          <p class="hint" style="margin:0">Si alguien del equipo contesta durante la espera, el agente no responde.</p>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">🙋</span>Pasar a un asesor</h3><p class="sub">Si el mensaje tiene una de estas palabras, deja de responder y avisa al equipo.</p>
+          <label class="field"><span>Palabras (una por línea)</span><textarea class="input" data-k="handoff" data-list rows="3">${esc(lines(c.handoff))}</textarea></label>
+          <label class="field"><span>Mensaje al derivar</span><input class="input" data-k="handoffMessage" value="${esc(c.handoffMessage)}"></label>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">⚡</span>Qué puede hacer</h3>
+          <div class="mx-opt"><div><b>Acciones</b><small>Registrar leads de promo (con correo), anotar el interés, etiquetar, avisar al equipo y derivar.</small></div>${sw("agTools", c.tools, 1)}</div>
+          <div class="mx-opt"><div><b>Avisos al equipo</b><small>Campana del panel y notificación al celular (ntfy) por cada mensaje nuevo.</small></div>${sw("agNotify", c.notify, 1)}</div>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">🧪</span>Probalo</h3><p class="sub">Escribí como si fueras un contacto. No se manda ni se guarda nada; usa los cambios sin guardar.</p>
+          <div class="mx-phone"><div class="scr" id="agScr"><div class="mx-empty" style="padding:20px">Ej: “Hola, ¿cuánto cuesta la certificación de entrenador personal?”</div></div></div>
+          <div class="mx-row" style="margin-top:10px"><input class="input" id="agTry" placeholder="Mensaje de prueba" style="flex:1"><button class="btn btn-primary btn-sm" id="agGo">Probar</button></div>
+        </div>
+      </div>
+      <div class="mx-savebar" id="agBar"><span>Tenés cambios sin guardar.</span><button class="btn btn-primary btn-sm" id="agSave">Guardar</button></div>`;
+
+    const dirty = () => $("agBar").classList.add("show");
+    const setK = (k, v) => { const p = k.split("."); let o = c; while(p.length > 1) o = o[p.shift()]; o[p[0]] = v; };
+    body.querySelectorAll("[data-k]").forEach((el) => {
+      el.addEventListener("input", () => {
+        let v = el.value;
+        if(el.hasAttribute("data-list")) v = v.split(/\n|,/).map((s) => s.trim()).filter(Boolean);
+        else if(el.type === "number") v = +v;
+        setK(el.dataset.k, v); dirty();
+        if(el.dataset.k === "audience") $("agListF").hidden = v !== "list";
+        if(el.dataset.k === "schedule.mode") $("agHours").hidden = v === "always";
+      });
+    });
+    $("agDays").onclick = (e) => {
+      const b = e.target.closest("[data-d]"); if(!b) return;
+      b.classList.toggle("on");
+      c.schedule.days = [...$("agDays").querySelectorAll(".on")].map((x) => +x.dataset.d);
+      dirty();
+    };
+    const bindSw = (id, key) => { $(id).onchange = (e) => { c[key] = e.target.checked; dirty(); }; };
+    bindSw("agIg", "instagram"); bindSw("agTools", "tools"); bindSw("agNotify", "notify");
+    $("agOn").onchange = async (e) => {
+      c.enabled = e.target.checked;
+      try{ c = await put("/agent", c); ok(c.enabled ? "Agente encendido" : "Agente apagado"); renderAgent(body); }
+      catch(err){ e.target.checked = !c.enabled; c.enabled = !c.enabled; fail(err); }
+    };
+    $("agSave").onclick = (e) => busy(e.currentTarget, async () => {
+      try{ c = await put("/agent", c); $("agBar").classList.remove("show"); ok("Guardado", "El agente ya usa las reglas nuevas."); }catch(err){ fail(err); }
+    });
+    const tryIt = () => {
+      const text = $("agTry").value.trim(); if(!text) return;
+      const scr = $("agScr");
+      scr.querySelector(".mx-empty")?.remove();
+      scr.insertAdjacentHTML("beforeend", `<div class="mx-b out" style="align-self:flex-end">${esc(text)}</div>`);
+      $("agTry").value = "";
+      busy($("agGo"), async () => {
+        try{
+          const r = await post("/agent/test", {text, cfg: c});
+          scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${r.reply ? esc(r.reply) : "<i class='muted'>(no respondería)</i>"}<span class="meta">${esc(r.provider || "")}</span></div>`);
+        }catch(err){ scr.insertAdjacentHTML("beforeend", `<div class="mx-b in"><span class="err">${esc(errMsg(err))}</span></div>`); }
+        scr.scrollTop = scr.scrollHeight;
+      });
+    };
+    $("agGo").onclick = tryIt;
+    $("agTry").onkeydown = (e) => { if(e.key === "Enter") tryIt(); };
+  }
+
+  /* =====================================================
+     FLUJOS
+     ===================================================== */
+  const STEP = {
+    filter: ["🔎", "Filtro", "Sigue solo si se cumple una condición"],
+    wait: ["⏳", "Esperar", "Pausa antes del próximo paso"],
+    send: ["💬", "Mandar mensaje", "Texto fijo (con {nombre}, {mensaje})"],
+    ai_reply: ["✨", "Responder con IA", "El agente escribe con una indicación"],
+    tag: ["🏷️", "Etiquetar", "Suma etiquetas a la charla"],
+    assign: ["👤", "Asignar", "La charla pasa a alguien del equipo"],
+    notify: ["🔔", "Avisar al equipo", "Aviso en el panel y al celular"],
+    ai_mode: ["🤖", "Modo de la IA", "Prende o apaga la IA en la charla"],
+    lead: ["⭐", "Marcar interés", "Anota la certificación y la etiqueta lead"],
+    close: ["✅", "Resolver", "Marca la charla como resuelta"],
+  };
+  const TRIGGER = {any: "Cualquier mensaje", first_message: "El primer mensaje de un contacto", keyword: "Un mensaje con palabras clave"};
+  const PRESETS = [
+    {name: "Bienvenida", description: "Saluda a cada contacto nuevo y avisa al equipo.", enabled: false, trigger: {type: "first_message", platform: "any"},
+      steps: [{type: "send", text: "¡Hola {nombre}! 👋 Gracias por escribir a InnovaFit. Contanos qué certificación te interesa y te pasamos toda la info."}, {type: "notify", title: "Contacto nuevo: {nombre_completo}", text: "{mensaje}"}]},
+    {name: "Precio y promo", description: "Si preguntan precio, responde la IA con la promo vigente y etiqueta.", enabled: false, trigger: {type: "keyword", keywords: ["precio", "costo", "cuánto", "promo", "descuento"], platform: "any"},
+      steps: [{type: "tag", tags: "precio"}, {type: "ai_reply", instruction: "Respondé el precio con la promoción vigente y preguntá qué certificación le interesa."}]},
+    {name: "Fuera de horario", description: "Fuera del horario, avisa cuándo responde un asesor.", enabled: false, trigger: {type: "any", platform: "whatsapp", once: false},
+      steps: [{type: "filter", field: "time", op: "outside", from: "09:00", to: "19:00", days: [1, 2, 3, 4, 5]}, {type: "send", text: "¡Gracias por escribir, {nombre}! Nuestros asesores responden de lunes a viernes de 9 a 19 h. Mientras tanto, contanos en qué te ayudamos."}]},
+  ];
+
+  async function renderFlows(body){
+    const flows = await get("/flows");
+    body.innerHTML = `
+      <div class="toolbar"><p class="muted" style="margin:0;flex:1">Automatizaciones que corren con cada mensaje que entra: saludar, etiquetar, avisar, responder con IA…</p>
+        <button class="btn btn-ghost btn-sm" id="flTpl">Desde una plantilla</button><button class="btn btn-primary btn-sm" id="flNew">+ Nuevo flujo</button></div>
+      <div class="mx-flows stagger">${flows.length ? flows.map((f) => `
+        <div class="card mx-flow spot">
+          <div class="top"><div><h3>${esc(f.name)}</h3><p>${esc(TRIGGER[(f.trigger || {}).type] || "Cualquier mensaje")}${(f.trigger || {}).type === "keyword" ? ": " + esc(((f.trigger || {}).keywords || []).join(", ")) : ""}</p></div>${sw("fl_" + f.id, f.enabled, 1)}</div>
+          ${f.description ? `<p>${esc(f.description)}</p>` : ""}
+          <div class="mx-chain">${(f.steps || []).map((s, i) => `${i ? "<i>→</i>" : ""}<span>${STEP[s.type] ? STEP[s.type][0] + " " + STEP[s.type][1] : esc(s.type)}</span>`).join("") || '<span>Sin pasos</span>'}</div>
+          <div class="mx-row" style="justify-content:space-between"><small class="muted">${f.runs || 0} ejecuciones${f.last_run ? " · última " + shortTime(f.last_run) : ""}</small>
+            <span class="mx-row"><button class="btn btn-ghost btn-sm" data-runs="${f.id}">Historial</button><button class="btn btn-ghost btn-sm" data-edit="${f.id}">Editar</button></span></div>
+        </div>`).join("") : `<div class="card mx-setup" style="grid-column:1/-1"><h2>Sin flujos todavía</h2><p>Empezá con una plantilla: bienvenida, precio y promo, o fuera de horario.</p></div>`}</div>`;
+    K().stagger(body);
+    $("flNew").onclick = () => editFlow({name: "", enabled: false, trigger: {type: "any", platform: "any"}, steps: []}, body);
+    $("flTpl").onclick = () => K().openModal(`<h2>Elegí una plantilla</h2><div style="display:grid;gap:10px">${PRESETS.map((p, i) => `<button class="mx-link" data-p="${i}" style="text-align:left;cursor:pointer;color:inherit"><b>${esc(p.name)}</b><small>${esc(p.description)}</small></button>`).join("")}</div>`,
+      (m) => { m.onclick = (e) => { const b = e.target.closest("[data-p]"); if(b){ K().closeModal(); editFlow(JSON.parse(JSON.stringify(PRESETS[+b.dataset.p])), body); } }; });
+    body.querySelectorAll("[id^=fl_]").forEach((el) => {
+      el.onchange = async () => { try{ await patch("/flows/" + el.id.slice(3), {enabled: el.checked}); ok(el.checked ? "Flujo activado" : "Flujo pausado"); }catch(err){ el.checked = !el.checked; fail(err); } };
+    });
+    body.onclick = async (e) => {
+      const ed = e.target.closest("[data-edit]");
+      if(ed) return editFlow(flows.find((f) => f.id === ed.dataset.edit), body);
+      const rn = e.target.closest("[data-runs]");
+      if(rn){
+        const runs = await get("/flows/" + rn.dataset.runs + "/runs").catch((err) => { fail(err); return null; });
+        if(!runs) return;
+        K().openModal(`<h2>Historial</h2><div class="mx-log">${runs.length ? runs.map((r) => `<div><b>${esc(r.who || "Contacto")}</b> · <span class="badge ${r.status === "done" ? "good" : r.status === "failed" ? "bad" : "hot"}">${esc(r.status)}</span> <small class="muted">${K().fmtDateTime(r.created)}</small>
+          <div class="muted" style="margin-top:4px;font-size:12.5px">${(r.log || []).map((l) => esc(l.note || l.error || l.type || "")).filter(Boolean).join(" → ")}</div></div>`).join("") : '<p class="muted">Todavía no corrió.</p>'}</div>
+          <div class="modal-actions"><button class="btn btn-ghost" data-close>Cerrar</button></div>`);
+      }
+    };
+  }
+
+  function editFlow(f, body){
+    const st = JSON.parse(JSON.stringify(f));
+    st.trigger = {type: "any", platform: "any", ...(st.trigger || {})};
+    st.steps = st.steps || [];
+    const team = S.team || [];
+    const userSel = (v, k) => `<select class="input" data-s="${k}"><option value="">${k === "user" ? "Admins" : "Elegí"}</option>${team.map((u) => `<option value="${u.id}"${v === u.id ? " selected" : ""}>${esc(u.name || u.email)}</option>`).join("")}</select>`;
+    const fields = (s) => {
+      switch(s.type){
+        case "filter": return `<div class="mx-row"><select class="input" data-s="field">${[["text", "El mensaje"], ["contact", "El contacto"], ["time", "La hora"], ["tag", "Las etiquetas"], ["first", "Es el primer mensaje"], ["platform", "El canal"]].map(([v, l]) => `<option value="${v}"${s.field === v ? " selected" : ""}>${l}</option>`).join("")}</select>
+          ${s.field === "contact" ? `<select class="input" data-s="op">${[["new", "es nuevo (ni alumno ni lead)"], ["student", "es alumno"], ["lead", "es lead de promo"]].map(([v, l]) => `<option value="${v}"${s.op === v ? " selected" : ""}>${l}</option>`).join("")}</select>`
+          : s.field === "time" ? `<select class="input" data-s="op"><option value="inside"${s.op !== "outside" ? " selected" : ""}>dentro de</option><option value="outside"${s.op === "outside" ? " selected" : ""}>fuera de</option></select><input class="input" type="time" data-s="from" value="${esc(s.from || "09:00")}"><input class="input" type="time" data-s="to" value="${esc(s.to || "19:00")}">`
+          : s.field === "first" ? `<select class="input" data-s="op"><option value="yes">sí</option><option value="no"${s.op === "no" ? " selected" : ""}>no</option></select>`
+          : s.field === "platform" ? `<select class="input" data-s="value"><option value="whatsapp">WhatsApp</option><option value="instagram"${s.value === "instagram" ? " selected" : ""}>Instagram</option></select>`
+          : s.field === "tag" ? `<select class="input" data-s="op"><option value="has">tiene</option><option value="not_has"${s.op === "not_has" ? " selected" : ""}>no tiene</option></select><input class="input" data-s="value" value="${esc(s.value || "")}" placeholder="etiqueta">`
+          : `<select class="input" data-s="op"><option value="contains">contiene</option><option value="not_contains"${s.op === "not_contains" ? " selected" : ""}>no contiene</option></select><input class="input" data-s="value" value="${esc(s.value || "")}" placeholder="palabras, separadas por coma">`}</div>`;
+        case "wait": return `<div class="mx-row"><input class="input" type="number" min="1" data-s="minutes" value="${+s.minutes || 5}" style="max-width:120px"><span class="muted">minutos</span></div>`;
+        case "send": return `<textarea class="input" data-s="text" rows="3" placeholder="¡Hola {nombre}! …">${esc(s.text || "")}</textarea><small class="muted">Variables: {nombre} {nombre_completo} {telefono} {mensaje}</small>`;
+        case "ai_reply": return `<input class="input" data-s="instruction" value="${esc(s.instruction || "")}" placeholder="Indicación opcional para la IA">`;
+        case "tag": return `<input class="input" data-s="tags" value="${esc(s.tags || "")}" placeholder="etiquetas, separadas por coma">`;
+        case "assign": return userSel(s.user, "user");
+        case "notify": return `<input class="input" data-s="title" value="${esc(s.title || "")}" placeholder="Título (opcional)"><input class="input" data-s="text" value="${esc(s.text || "")}" placeholder="Texto (por defecto, el mensaje)">${userSel(s.user, "user")}`;
+        case "ai_mode": return `<select class="input" data-s="mode">${[["on", "IA siempre"], ["auto", "Según reglas"], ["off", "IA apagada"]].map(([v, l]) => `<option value="${v}"${s.mode === v ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+        case "lead": return `<input class="input" data-s="program" value="${esc(s.program || "")}" placeholder="Certificación de interés (opcional)">`;
+        default: return "";
+      }
+    };
+    K().openModal(`<h2>${f.id ? "Editar flujo" : "Nuevo flujo"}</h2>
+      <label class="field"><span>Nombre</span><input class="input" id="fName" value="${esc(st.name)}" placeholder="Ej: Bienvenida"></label>
+      <label class="field"><span>Descripción</span><input class="input" id="fDesc" value="${esc(st.description || "")}"></label>
+      <div class="mx-card card" style="padding:14px;margin-bottom:12px"><b style="font-size:13.5px">Se dispara con</b>
+        <div class="mx-row" style="margin-top:8px"><select class="input" id="fTrig">${Object.entries(TRIGGER).map(([v, l]) => `<option value="${v}"${st.trigger.type === v ? " selected" : ""}>${l}</option>`).join("")}</select>
+        <select class="input" id="fPlat">${[["any", "WhatsApp e Instagram"], ["whatsapp", "Solo WhatsApp"], ["instagram", "Solo Instagram"]].map(([v, l]) => `<option value="${v}"${st.trigger.platform === v ? " selected" : ""}>${l}</option>`).join("")}</select></div>
+        <input class="input" id="fKw" style="margin-top:8px" value="${esc((st.trigger.keywords || []).join(", "))}" placeholder="Palabras clave, separadas por coma" ${st.trigger.type === "keyword" ? "" : "hidden"}>
+        <label class="check" style="margin-top:10px"><input type="checkbox" id="fOnce"${st.trigger.once ? " checked" : ""}> Solo una vez por contacto</label></div>
+      <b style="font-size:13.5px">Pasos</b>
+      <div class="mx-fsteps" id="fSteps"></div>
+      <div class="mx-row"><select class="input" id="fAdd" style="flex:1"><option value="">+ Agregar paso…</option>${Object.entries(STEP).map(([k, v]) => `<option value="${k}">${v[0]} ${v[1]} — ${v[2]}</option>`).join("")}</select></div>
+      <div class="modal-actions">${f.id ? '<button class="btn btn-danger" id="fDel" style="margin-right:auto">Eliminar</button>' : ""}<button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" id="fSave">Guardar</button></div>`,
+      (m) => {
+        const paint = () => {
+          $("fSteps").innerHTML = st.steps.map((s, i) => `<div class="mx-fstep" data-i="${i}"><span class="num">${i + 1}</span>
+            <div class="body"><b>${STEP[s.type] ? STEP[s.type][0] + " " + STEP[s.type][1] : esc(s.type)}</b>${fields(s)}</div>
+            <div class="ctl"><button data-up ${i ? "" : "disabled"} aria-label="Subir">▲</button><button data-dn ${i < st.steps.length - 1 ? "" : "disabled"} aria-label="Bajar">▼</button><button data-x aria-label="Quitar">✕</button></div></div>`).join("") || '<p class="muted" style="margin:0">Agregá al menos un paso.</p>';
+        };
+        paint();
+        $("fSteps").oninput = $("fSteps").onchange = (e) => {
+          const row = e.target.closest("[data-i]"), k = e.target.dataset.s; if(!row || !k) return;
+          const s = st.steps[+row.dataset.i];
+          s[k] = e.target.type === "number" ? +e.target.value : e.target.value;
+          if(k === "field" && e.type === "change"){ delete s.op; delete s.value; paint(); }
+        };
+        $("fSteps").onclick = (e) => {
+          const row = e.target.closest("[data-i]"); if(!row) return;
+          const i = +row.dataset.i;
+          if(e.target.closest("[data-x]")) st.steps.splice(i, 1);
+          else if(e.target.closest("[data-up]")) [st.steps[i - 1], st.steps[i]] = [st.steps[i], st.steps[i - 1]];
+          else if(e.target.closest("[data-dn]")) [st.steps[i + 1], st.steps[i]] = [st.steps[i], st.steps[i + 1]];
+          else return;
+          paint();
+        };
+        $("fAdd").onchange = (e) => {
+          const t = e.target.value; if(!t) return;
+          st.steps.push(t === "filter" ? {type: t, field: "text", op: "contains", value: ""} : t === "wait" ? {type: t, minutes: 5} : t === "ai_mode" ? {type: t, mode: "on"} : {type: t});
+          e.target.value = ""; paint();
+        };
+        $("fTrig").onchange = (e) => { $("fKw").hidden = e.target.value !== "keyword"; };
+        $("fSave").onclick = (e) => busy(e.currentTarget, async () => {
+          const data = {
+            name: $("fName").value.trim() || "Flujo sin nombre", description: $("fDesc").value.trim(), enabled: st.enabled,
+            trigger: {type: $("fTrig").value, platform: $("fPlat").value, once: $("fOnce").checked, keywords: $("fKw").value.split(",").map((s) => s.trim()).filter(Boolean)},
+            steps: st.steps,
+          };
+          if(!data.steps.length) return fail("Agregá al menos un paso.");
+          try{ f.id ? await patch("/flows/" + f.id, data) : await post("/flows", data); K().closeModal(); ok("Flujo guardado", data.enabled ? "" : "Activalo con el interruptor cuando quieras."); renderFlows(body); }
+          catch(err){ fail(err); }
+        });
+        const d = $("fDel");
+        if(d) d.onclick = async () => {
+          if(!(await K().confirmBox("Eliminar flujo", "Se borra “" + (f.name || "") + "”. Lo que ya corrió no se deshace."))) return;
+          try{ await del("/flows/" + f.id); ok("Flujo eliminado"); renderFlows(body); }catch(err){ fail(err); }
+        };
+      }, true);
+  }
+
+  /* =====================================================
+     AVISOS Y DIFUSIÓN
+     ===================================================== */
+  const TPL_ST = {APPROVED: ["Aprobada", "good"], PENDING: ["En revisión de Meta", "hot"], REJECTED: ["Rechazada", "bad"], PAUSED: ["Pausada", "bad"], DISABLED: ["Desactivada", "bad"]};
+  const LEAD_ST = [["", "Todos los estados"], ["nuevo", "Nuevos"], ["contactado", "Contactados"], ["en_checkout", "En checkout (sin pagar)"], ["pagado", "Pagados"], ["descartado", "Descartados"]];
+  const INS_ST = [["", "Todos los estados"], ["nuevo", "Nuevas"], ["contactado", "Contactadas"], ["por_validar", "Por validar"], ["pagado", "Pagadas"], ["acceso", "Con acceso"]];
+
+  async function renderReach(body){
+    const d = await get("/reach");
+    const c = d.cfg;
+    const bc = d.broadcast;
+    body.innerHTML = `
+      <div class="mx-hero ${c.enabled ? "" : "off"}"><div class="grow"><h2>${c.enabled ? "Avisos automáticos encendidos" : "Avisos automáticos apagados"}</h2>
+        <p>Cada 10 minutos InnovaFit le escribe solo a quien lo necesita, una única vez por caso. Si la charla tiene la ventana de 24 h abierta va como texto; si no, con la plantilla aprobada por Meta.</p></div>${sw("rcOn", c.enabled)}</div>
+      <div class="mx-grid">
+        <div class="card mx-card"><h3><span class="ic">🔔</span>Qué avisa</h3><p class="sub">Elegí los avisos automáticos.</p>
+          ${Object.entries(d.kinds).map(([k, l]) => `<div class="mx-opt"><div><b>${esc(l)}</b><small>Plantilla: ${esc((d.templates.find((t) => t.key === k) || {}).label || "")}</small></div>${sw("rk_" + k, c.kinds[k], 1)}</div>`).join("")}
+          <div class="mx-row" style="margin-top:10px"><label class="field"><span>Checkout: esperar (horas)</span><input class="input" type="number" min="1" max="48" id="rcH" value="${c.checkoutHours}"></label>
+            <label class="field"><span>Desde</span><input class="input" type="time" id="rcFrom" value="${esc(c.hours.from)}"></label><label class="field"><span>Hasta</span><input class="input" type="time" id="rcTo" value="${esc(c.hours.to)}"></label></div>
+          <div class="mx-row"><button class="btn btn-primary btn-sm" id="rcSave">Guardar</button><button class="btn btn-ghost btn-sm" id="rcScan">Revisar ahora</button></div>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">📄</span>Plantillas de WhatsApp</h3><p class="sub">Meta exige plantillas aprobadas para escribir a quien no te habló en las últimas 24 h. Se crean con un clic y Meta las revisa en minutos u horas.</p>
+          ${d.templatesError ? `<p class="error-msg">${esc(d.templatesError)}</p>` : ""}
+          ${d.templates.map((t) => { const s = TPL_ST[t.status] || ["Sin crear", ""]; return `<div class="mx-tpl"><b>${esc(t.label)}</b><span class="badge ${s[1]}">${s[0]}</span><p>${esc(t.text)}${t.reason ? `<br><span style="color:var(--bad)">${esc(t.reason)}</span>` : ""}</p></div>`; }).join("")}
+          <button class="btn btn-primary btn-sm" id="rcTpl" style="margin-top:12px">Crear las que faltan en Meta</button>
+        </div>
+        <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">📣</span>Difusión</h3><p class="sub">Un mensaje a un grupo (por ejemplo, los leads de una promo que no pagaron). Sale con la plantilla “Difusión”, de a uno y con pausa. Cada persona lo recibe una sola vez.</p>
+          <div id="bcState"></div>
+          <div class="mx-row">
+            <label class="field"><span>A quién</span><select class="input" id="bcSeg">${Object.entries(d.segments).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select></label>
+            <label class="field" id="bcF1"></label><label class="field" id="bcF2"></label>
+          </div>
+          <label class="field"><span>Mensaje (va en el medio de la plantilla)</span><textarea class="input" id="bcMsg" rows="3" maxlength="700" placeholder="Ej: Solo hasta el domingo: 40% de descuento en la Certificación de Entrenador Personal ISSA. Mirá todo aquí: https://…"></textarea></label>
+          <div class="mx-pre" id="bcPrev"></div>
+          <div class="mx-row" style="margin-top:12px"><button class="btn btn-ghost btn-sm" id="bcCount">Calcular destinatarios</button><span class="muted" id="bcN" style="flex:1;font-size:13px"></span><button class="btn btn-primary btn-sm" id="bcGo">Enviar difusión</button></div>
+        </div>
+        <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">🧾</span>Últimos envíos</h3>
+          <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Cuándo</th><th>Tipo</th><th>Para</th><th>Resultado</th></tr></thead><tbody>
+          ${d.log.length ? d.log.map((l) => `<tr><td class="muted">${K().fmtDateTime(l.created)}</td><td>${esc(l.kind)}</td><td>${esc(l.name || "")}<span class="sub">+${esc(l.phone)}</span></td><td>${l.ok ? `<span class="badge good">${esc(l.detail || "enviado")}</span>` : `<span class="badge bad">error</span><span class="sub">${esc(l.detail)}</span>`}</td></tr>`).join("") : `<tr><td colspan="4" class="empty-row">Todavía no se envió nada.</td></tr>`}
+          </tbody></table></div></div>
+      </div>`;
+
+    const cfgNow = () => ({enabled: $("rcOn").checked, kinds: Object.fromEntries(Object.keys(d.kinds).map((k) => [k, $("rk_" + k).checked])), checkoutHours: +$("rcH").value, hours: {from: $("rcFrom").value, to: $("rcTo").value}});
+    $("rcOn").onchange = async () => { try{ await put("/reach", cfgNow()); ok($("rcOn").checked ? "Avisos encendidos" : "Avisos apagados"); renderReach(body); }catch(err){ fail(err); } };
+    $("rcSave").onclick = (e) => busy(e.currentTarget, async () => { try{ await put("/reach", cfgNow()); ok("Guardado"); }catch(err){ fail(err); } });
+    $("rcScan").onclick = (e) => busy(e.currentTarget, async () => { try{ const r = await post("/reach/scan"); ok("Revisado", r.skipped ? "No corrió: " + r.skipped + "." : (r.sent || 0) + " avisos enviados."); renderReach(body); }catch(err){ fail(err); } });
+    $("rcTpl").onclick = (e) => busy(e.currentTarget, async () => {
+      try{ const r = await post("/reach/templates"); const bad = r.filter((x) => x.status === "ERROR"); bad.length ? fail(bad.map((x) => x.name + ": " + x.error).join(" · ")) : ok("Plantillas enviadas a Meta", "Revisá el estado en un rato."); renderReach(body); }
+      catch(err){ fail(err); }
+    });
+    // difusión
+    const sel = (id, opts, label) => `<span>${label}</span><select class="input" id="${id}">${opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>`;
+    const paintF = () => {
+      const s = $("bcSeg").value;
+      const f1 = $("bcF1"), f2 = $("bcF2");
+      f1.innerHTML = f2.innerHTML = ""; f1.hidden = f2.hidden = true;
+      if(s === "leads"){ f1.innerHTML = sel("bcStatus", LEAD_ST, "Estado"); f2.innerHTML = sel("bcPromo", [["", "Todas las promociones"], ...d.promos.map((p) => [p.id, p.name])], "Promoción"); f1.hidden = f2.hidden = false; }
+      else if(s === "students"){ f1.innerHTML = sel("bcCourse", [["", "Todos los alumnos"], ...d.courses.map((c2) => [c2.id, c2.title])], "Curso"); f1.hidden = false; }
+      else if(s === "inscriptions"){ f1.innerHTML = sel("bcStatus", INS_ST, "Estado"); f1.hidden = false; }
+      else if(s === "attempts"){ f1.innerHTML = sel("bcPassed", [["", "Todos"], ["si", "Aprobaron"], ["no", "No aprobaron"]], "Resultado"); f1.hidden = false; }
+      else if(s === "conversations"){ f1.innerHTML = `<span>Etiqueta (opcional)</span><input class="input" id="bcTag" placeholder="ej: precio">`; f1.hidden = false; }
+      $("bcN").textContent = "";
+    };
+    const aud = () => ({segment: $("bcSeg").value, status: $("bcStatus")?.value || "", promotion: $("bcPromo")?.value || "", course: $("bcCourse")?.value || "", passed: $("bcPassed")?.value || "", tag: $("bcTag")?.value || ""});
+    const tplText = (d.templates.find((t) => t.key === "difusion") || {}).text || "";
+    const prev = () => { $("bcPrev").textContent = tplText.replace("{{1}}", "Ana").replace("{{2}}", $("bcMsg").value.trim() || "…tu mensaje…"); };
+    $("bcSeg").onchange = paintF; paintF();
+    $("bcMsg").oninput = prev; prev();
+    body.addEventListener("change", (e) => { if(["bcStatus", "bcPromo", "bcCourse", "bcPassed"].includes(e.target.id)) $("bcN").textContent = ""; });
+    $("bcCount").onclick = (e) => busy(e.currentTarget, async () => {
+      try{ const r = await post("/reach/audience", aud()); $("bcN").textContent = r.total + " destinatarios" + (r.sample.length ? " · " + r.sample.join(", ") + (r.total > r.sample.length ? "…" : "") : ""); }catch(err){ fail(err); }
+    });
+    $("bcGo").onclick = async (e) => {
+      const msg = $("bcMsg").value.trim();
+      if(msg.length < 10) return fail("Escribí el mensaje de la difusión.");
+      let n;
+      try{ n = (await post("/reach/audience", aud())).total; }catch(err){ return fail(err); }
+      if(!n) return fail("Ese grupo no tiene contactos con WhatsApp.");
+      if(!(await K().confirmBox("Enviar difusión", "Se le va a mandar este mensaje por WhatsApp a " + n + " personas. No se puede deshacer.", "Enviar a " + n))) return;
+      busy(e.currentTarget, async () => { try{ await post("/reach/broadcast", {audience: aud(), message: msg}); ok("Difusión en marcha", "Se envía de a uno; podés seguir el avance acá."); paintBc(await get("/reach").then((x) => x.broadcast)); }catch(err){ fail(err); } });
+    };
+    const paintBc = (b) => {
+      const box = $("bcState"); if(!box) return;
+      if(!b){ box.innerHTML = ""; return; }
+      const done = b.sent + b.failed + b.skipped;
+      box.innerHTML = `<div class="mx-prov-i" style="margin-bottom:14px"><div class="top"><b>${b.done ? "Última difusión" : "Enviando…"} · ${esc(b.label)}</b><small class="muted">${K().fmtDateTime(b.startedAt)}</small></div>
+        <div class="mx-progress"><i style="width:${Math.round(done / Math.max(1, b.total) * 100)}%"></i></div>
+        <small class="muted">${b.sent} enviados · ${b.failed} con error · ${b.skipped} repetidos · de ${b.total}</small>
+        ${b.errors?.length ? `<details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:12.5px">Ver errores</summary><div class="mx-pre" style="margin-top:6px">${esc(b.errors.join("\n"))}</div></details>` : ""}</div>`;
+      if(!b.done && !S.timers.length) S.timers.push(setInterval(async () => {
+        const nb = await get("/reach").then((x) => x.broadcast).catch(() => null);
+        paintBc(nb);
+        if(!nb || nb.done){ S.timers.forEach(clearInterval); S.timers = []; }
+      }, 4000));
+    };
+    paintBc(bc);
+  }
+
+  /* =====================================================
+     MI CLON
+     ===================================================== */
+  async function renderClone(body){
+    const d = await get("/clone");
+    const c = d.cfg;
+    const st = await get("/status").catch(() => ({}));
+    const fmt = (ms) => new Date(ms).toLocaleString("es-MX", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+    body.innerHTML = `
+      <div class="mx-hero ${c.enabled ? "" : "off"}"><div class="grow"><h2>${c.enabled ? "Tu clon está activo" : "Tu clon está apagado"}</h2>
+        <p>Tu mano derecha por Telegram y WhatsApp: le preguntás cómo vienen los leads, las ventas o los tickets; te propone cambios que confirmás con un “sí”, recuerda lo que le contás, te arma el resumen de la mañana y te avisa lo importante.</p></div>${sw("clOn", c.enabled)}</div>
+      <div class="mx-grid">
+        <div class="card mx-card mx-train" style="grid-column:1/-1"><h3><span class="ic">🎓</span>Entrenamiento</h3>
+          <p class="sub">Enseñale con audios cómo trabajás: cómo vendés cada certificación, qué responder a las objeciones, cómo validás un pago, qué te importa en los reportes. Cada audio se transcribe y se convierte en una lección que respeta siempre. Por Telegram o WhatsApp escribile <b>/entrenar</b>, mandale los audios que quieras y <b>/listo</b>; o mandá un audio que empiece con “aprendé que…”.</p>
+          <div class="mx-opt" style="padding-top:0"><div><b>Modo entrenamiento</b><small>Mientras está activo, todo lo que le mandes por Telegram o WhatsApp se guarda como lección (no lo responde como charla).</small></div>${sw("trOn", d.training && d.training.on, 1)}</div>
+          <div class="mx-rec">
+            <button class="btn btn-primary" id="trRec"><span class="dot"></span><span id="trRecL">🎙️ Grabar audio</span></button>
+            <label class="btn btn-ghost" style="cursor:pointer">⬆️ Subir audio<input type="file" id="trFile" accept="audio/*,.ogg,.opus,.m4a,.mp3,.wav,.webm" hidden multiple></label>
+            <span class="muted" id="trState" style="font-size:13px"></span>
+          </div>
+          <details class="mx-teach-text"><summary>✍️ O escribilo</summary>
+            <textarea class="input" id="trText" rows="4" placeholder="Ej: Cuando alguien dice que está caro, le explico que la certificación ISSA es internacional y que tenemos pago a 6 meses sin intereses…"></textarea>
+            <button class="btn btn-ghost btn-sm" id="trTextGo" style="margin-top:8px">Enseñar</button></details>
+          <div id="trList" style="margin-top:14px"></div>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">✈️</span>Telegram</h3><p class="sub">El canal principal: gratis, acepta audios y tu clon te puede escribir cuando quiera.</p><div id="clTg"></div></div>
+        <div class="card mx-card"><h3><span class="ic">🟢</span>WhatsApp</h3><p class="sub">Escribile al número de InnovaFit${d.studioPhone ? " (" + esc(d.studioPhone) + ")" : ""} desde una línea tuya. Los mensajes de estos números van a tu clon, no a la bandeja.</p>
+          <label class="field"><span>Tus números (con código de país, uno por línea)</span><textarea class="input" id="clPhones" rows="2" placeholder="5213221234567">${esc(c.phones.join("\n"))}</textarea></label></div>
+        <div class="card mx-card"><h3><span class="ic">🧠</span>Cómo es</h3>
+          <label class="field"><span>Nombre</span><input class="input" id="clName" value="${esc(c.name)}"></label>
+          <label class="field"><span>Cómo querés que te hable y qué priorice</span><textarea class="input" id="clPersona" rows="3" placeholder="Ej: directo, sin vueltas. Lo primero siempre es la plata y los leads calientes.">${esc(c.persona)}</textarea></label>
+          <label class="field"><span>Qué hace solo</span><select class="input" id="clAuto"><option value="confirm"${c.autonomy !== "direct" ? " selected" : ""}>Todo cambio espera mi sí</option><option value="direct"${c.autonomy === "direct" ? " selected" : ""}>Crea y edita solo (borrar y escribir a contactos, con mi sí)</option></select></label></div>
+        <div class="card mx-card"><h3><span class="ic">🌅</span>Cuándo te escribe solo</h3>
+          <div class="mx-opt"><div><b>Resumen de la mañana</b><small>Leads, ventas, pagos por validar, tickets y 3 sugerencias.</small></div>${sw("clMorning", c.morning.enabled, 1)}</div>
+          <label class="field" style="margin-top:8px"><span>Hora</span><select class="input" id="clHour">${[6, 7, 8, 9, 10, 11].map((h) => `<option value="${h}"${c.morning.hour === h ? " selected" : ""}>${h}:00</option>`).join("")}</select></label>
+          <div class="mx-opt"><div><b>Vigía</b><small>Mira las novedades y te avisa solo si vale la pena.</small></div>${sw("clWatch", c.watch.enabled, 1)}</div>
+          <div class="mx-row" style="margin-top:8px"><label class="field"><span>Cada (h)</span><input class="input" type="number" min="1" max="12" id="clEvery" value="${c.watch.everyHours}"></label><label class="field"><span>De</span><input class="input" type="time" id="clFrom" value="${esc(c.watch.from)}"></label><label class="field"><span>A</span><input class="input" type="time" id="clTo" value="${esc(c.watch.to)}"></label><label class="field"><span>Máx./día</span><input class="input" type="number" min="1" max="12" id="clMax" value="${c.watch.maxPerDay}"></label></div>
+          <button class="btn btn-ghost btn-sm" id="clTest">Mandarme una prueba</button></div>
+        <div class="card mx-card"><h3><span class="ic">🎙️</span>Voz</h3><p class="sub">Notas de voz por Telegram con ElevenLabs. El texto te sigue llegando igual.</p>
+          ${st.elevenlabs ? `<div class="mx-row"><label class="field"><span>Responder con audio</span><select class="input" id="clVoice">${[["off", "Nunca"], ["audio", "Cuando le hablo con audio"], ["always", "Siempre"]].map(([v, l]) => `<option value="${v}"${c.voice.replies === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+            <label class="field"><span>Voz</span><select class="input" id="clVoiceId"><option value="${esc(c.voice.voiceId)}">${esc(c.voice.voiceName || "Cargando…")}</option></select></label></div>
+            <div class="mx-opt"><div><b>Avisos en voz también</b><small>Resumen, vigía y recordatorios.</small></div>${sw("clVAl", c.voice.alerts, 1)}</div>` : `<p class="muted" style="margin:0">Cargá la clave de ElevenLabs en <a href="#/mensajes/conexion" style="color:var(--yellow)">Conexión</a> para activarla.</p>`}</div>
+        <div class="card mx-card"><h3><span class="ic">📌</span>Lo que sabe de vos</h3><p class="sub">Tus reglas y datos fijos: los respeta siempre. También los aprende cuando le decís “recordá que…”.</p>
+          <div class="mx-list-mini" id="clFacts">${d.facts.map((f, i) => `<div><span>${esc(f.text)}</span><button class="btn btn-ghost btn-sm" data-fx="${i}">✕</button></div>`).join("") || '<small class="muted">Nada todavía.</small>'}</div>
+          <div class="mx-row" style="margin-top:10px"><input class="input" id="clFact" placeholder="Ej: los viernes no me mandes el vigía" style="flex:1"><button class="btn btn-ghost btn-sm" id="clFactAdd">Agregar</button></div></div>
+        <div class="card mx-card"><h3><span class="ic">⏳</span>Pendientes y recordatorios</h3>
+          <div class="mx-list-mini">${d.pending.map((p) => `<div><span>${p.n}. ${esc(p.summary)}</span><span class="mx-row"><button class="btn btn-primary btn-sm" data-yes="${p.n}">Sí</button><button class="btn btn-ghost btn-sm" data-no="${p.n}">No</button></span></div>`).join("") || '<small class="muted">Nada espera tu sí.</small>'}</div>
+          <h4 class="eyebrow" style="margin:14px 0 8px">Recordatorios</h4>
+          <div class="mx-list-mini">${d.reminders.map((r) => `<div><span>${esc(r.text)}<br><small>${fmt(r.at)}</small></span><button class="btn btn-ghost btn-sm" data-rm="${esc(r.id)}">Cancelar</button></div>`).join("") || '<small class="muted">No hay recordatorios.</small>'}</div></div>
+        <div class="card mx-card"><h3><span class="ic">🗑️</span>Papelera</h3><p class="sub">Lo que borró tu clon queda acá 30 días.</p>
+          <div class="mx-list-mini">${d.trash.map((t) => `<div><span>${esc(t.label)}<br><small>${esc(t.col)} · ${K().fmtDateTime(t.created)}</small></span><button class="btn btn-ghost btn-sm" data-rs="${t.id}">Recuperar</button></div>`).join("") || '<small class="muted">Vacía.</small>'}</div></div>
+        <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">💬</span>Hablale desde acá</h3><p class="sub">La misma charla que por Telegram o WhatsApp (los mensajes de todos los canales).</p>
+          <div class="mx-chat" id="clChat">${d.log.map((m) => `<div class="mx-b ${m.dir === "in" ? "out" : "in"}">${esc(m.text)}<span class="meta">${esc(m.channel)} · ${shortTime(m.created)}</span></div>`).join("") || '<div class="mx-empty">Probá: “¿cuántos leads nuevos entraron esta semana?”</div>'}</div>
+          <div class="mx-row"><input class="input" id="clMsg" placeholder="Escribile a tu clon…" style="flex:1"><button class="btn btn-primary btn-sm" id="clSend">Enviar</button></div></div>
+      </div>
+      <div class="mx-savebar" id="clBar"><span>Tenés cambios sin guardar.</span><button class="btn btn-primary btn-sm" id="clSave">Guardar</button></div>`;
+
+    const chat = $("clChat"); chat.scrollTop = chat.scrollHeight;
+    paintTg(d, body);
+    bindTraining();
+    const bar = () => $("clBar").classList.add("show");
+    body.querySelectorAll("#clPhones,#clName,#clPersona,#clAuto,#clHour,#clEvery,#clFrom,#clTo,#clMax,#clVoice,#clVoiceId,#clMorning,#clWatch,#clVAl").forEach((el) => el.addEventListener("change", bar));
+    body.querySelectorAll("#clPhones,#clName,#clPersona").forEach((el) => el.addEventListener("input", bar));
+    $("clOn").onchange = async (e) => { try{ await put("/clone", {enabled: e.target.checked}); ok(e.target.checked ? "Clon encendido" : "Clon apagado"); renderClone(body); }catch(err){ e.target.checked = !e.target.checked; fail(err); } };
+    $("clSave").onclick = (e) => busy(e.currentTarget, async () => {
+      const vSel = $("clVoiceId");
+      const data = {
+        name: $("clName").value, persona: $("clPersona").value, autonomy: $("clAuto").value,
+        phones: $("clPhones").value.split(/\n|,/).map((s) => s.replace(/\D/g, "")).filter(Boolean),
+        morning: {enabled: $("clMorning").checked, hour: +$("clHour").value},
+        watch: {enabled: $("clWatch").checked, everyHours: +$("clEvery").value, from: $("clFrom").value, to: $("clTo").value, maxPerDay: +$("clMax").value},
+      };
+      if($("clVoice")) data.voice = {replies: $("clVoice").value, alerts: $("clVAl").checked, voiceId: vSel.value, voiceName: vSel.selectedOptions[0]?.textContent || "", model: c.voice.model};
+      try{ await put("/clone", data); $("clBar").classList.remove("show"); ok("Guardado"); }catch(err){ fail(err); }
+    });
+    $("clTest").onclick = (e) => busy(e.currentTarget, async () => { try{ const r = await post("/clone/test"); ok("Prueba enviada", r.via === "panel" ? "No hay Telegram ni charla de WhatsApp abierta: quedó en la campana del panel." : "Llegó por " + r.via + "."); }catch(err){ fail(err); } });
+    if($("clVoiceId")) get("/clone/voices").then((vs) => {
+      $("clVoiceId").innerHTML = `<option value="">Elegí una voz…</option>` + vs.map((v) => `<option value="${esc(v.id)}"${v.id === c.voice.voiceId ? " selected" : ""}>${esc(v.name)}</option>`).join("");
+    }).catch(() => {});
+    const saveFacts = async (facts) => { try{ await put("/clone/facts", {facts}); renderClone(body); }catch(err){ fail(err); } };
+    $("clFactAdd").onclick = () => { const v = $("clFact").value.trim(); if(v) saveFacts([...d.facts, {text: v}]); };
+    body.onclick = async (e) => {
+      const t = e.target.closest("button"); if(!t) return;
+      if(t.dataset.fx !== undefined) return saveFacts(d.facts.filter((_, i) => i !== +t.dataset.fx));
+      if(t.dataset.yes || t.dataset.no){
+        try{ const r = await post("/clone/pending", {yes: !!t.dataset.yes, which: [+(t.dataset.yes || t.dataset.no)]}); ok("Listo", r.result || ""); renderClone(body); }catch(err){ fail(err); }
+      }
+      if(t.dataset.rm){ try{ await del("/clone/reminders/" + t.dataset.rm); renderClone(body); }catch(err){ fail(err); } }
+      if(t.dataset.rs){ try{ await post("/clone/trash/" + t.dataset.rs + "/restore"); ok("Recuperado"); renderClone(body); }catch(err){ fail(err); } }
+    };
+    const sendChat = () => {
+      const text = $("clMsg").value.trim(); if(!text) return;
+      chat.querySelector(".mx-empty")?.remove();
+      chat.insertAdjacentHTML("beforeend", `<div class="mx-b out">${esc(text)}<span class="meta">panel · ahora</span></div>`);
+      chat.insertAdjacentHTML("beforeend", `<div class="mx-b in" id="clWait"><span class="spinner" style="display:inline-block;width:14px;height:14px"></span></div>`);
+      chat.scrollTop = chat.scrollHeight;
+      $("clMsg").value = "";
+      post("/clone/chat", {text}).then((r) => { $("clWait").outerHTML = `<div class="mx-b in">${esc(r.reply)}<span class="meta">panel · ahora</span></div>`; })
+        .catch((err) => { $("clWait").outerHTML = `<div class="mx-b in"><span class="err">${esc(errMsg(err))}</span></div>`; })
+        .finally(() => { chat.scrollTop = chat.scrollHeight; });
+    };
+    $("clSend").onclick = sendChat;
+    $("clMsg").onkeydown = (e) => { if(e.key === "Enter") sendChat(); };
+  }
+
+  /* ---------- Entrenamiento del clon ---------- */
+  async function uploadAudio(blob){
+    const r = await fetch("/api/msg/clone/train", {method: "POST", headers: {"content-type": (blob.type || "audio/webm").split(";")[0], Authorization: pb.authStore.token || ""}, body: blob});
+    const data = await r.json().catch(() => ({}));
+    if(!r.ok) throw Object.assign(new Error(data.message || "Error " + r.status), {status: r.status});
+    return data;
+  }
+
+  function bindTraining(){
+    const state = (t) => { const el = $("trState"); if(el) el.textContent = t || ""; };
+    const learned = (l) => { ok("Aprendí: " + l.title, l.share_agent ? "También lo usa el agente de WhatsApp." : "Lo uso yo (podés compartirlo con el agente)."); paintLessons(); };
+    $("trOn").onchange = async (e) => { try{ await post("/clone/training", {on: e.target.checked}); ok(e.target.checked ? "Modo entrenamiento activo" : "Modo entrenamiento apagado", e.target.checked ? "Mandale audios por Telegram o WhatsApp." : ""); }catch(err){ e.target.checked = !e.target.checked; fail(err); } };
+
+    // grabar desde el navegador
+    $("trRec").onclick = async () => {
+      if(S.rec){ S.rec.stop(); return; }
+      if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return fail("Este navegador no deja grabar audio. Subí un archivo o mandáselo por Telegram.");
+      let stream;
+      try{ stream = await navigator.mediaDevices.getUserMedia({audio: true}); }catch{ return fail("No hay permiso para usar el micrófono."); }
+      const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
+      const rec = new MediaRecorder(stream, type ? {mimeType: type} : undefined);
+      const chunks = [];
+      const t0 = Date.now();
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        clearInterval(rec._tick);
+        S.rec = null;
+        $("trRec")?.classList.remove("on");
+        if($("trRecL")) $("trRecL").textContent = "🎙️ Grabar audio";
+        if(rec._cancel || !$("trRec")) return;
+        if(Date.now() - t0 < 1500){ state("El audio quedó muy corto."); return; }
+        const blob = new Blob(chunks, {type: (rec.mimeType || type || "audio/webm").split(";")[0]});
+        state("Escuchando y armando la lección…");
+        $("trRec").disabled = true;
+        try{ learned(await uploadAudio(blob)); state(""); }catch(err){ state(""); fail(err); }
+        finally{ if($("trRec")) $("trRec").disabled = false; }
+      };
+      rec.start(1000);
+      S.rec = rec;
+      $("trRec").classList.add("on");
+      rec._tick = setInterval(() => {
+        const s = Math.floor((Date.now() - t0) / 1000);
+        if($("trRecL")) $("trRecL").textContent = "⏹ Detener y enseñar · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+        if(s >= 600) rec.stop(); // máximo 10 minutos por audio
+      }, 250);
+    };
+
+    $("trFile").onchange = async (e) => {
+      const files = [...e.target.files];
+      e.target.value = "";
+      for(const [i, f] of files.entries()){
+        if(f.size > 25 * 1024 * 1024){ fail(f.name + ": pesa más de 25 MB."); continue; }
+        state("Escuchando " + (files.length > 1 ? (i + 1) + " de " + files.length + "…" : f.name + "…"));
+        try{ learned(await uploadAudio(f)); }catch(err){ fail(f.name + ": " + errMsg(err)); }
+      }
+      state("");
+    };
+
+    $("trTextGo").onclick = (e) => busy(e.currentTarget, async () => {
+      const text = $("trText").value.trim();
+      if(text.length < 8) return fail("Escribí un poco más.");
+      try{ learned(await post("/clone/train-text", {text})); $("trText").value = ""; }catch(err){ fail(err); }
+    });
+
+    $("trList").onclick = async (e) => {
+      const b = e.target.closest("[data-k]"); if(!b) return;
+      const id = b.dataset.k, act = b.dataset.act;
+      try{
+        if(act === "del"){
+          if(!(await K().confirmBox("Olvidar lección", "El clon deja de usar esta lección. No se puede deshacer.", "Olvidar"))) return;
+          await del("/clone/knowledge/" + id);
+        }else if(act === "on") await patch("/clone/knowledge/" + id, {active: true});
+        else if(act === "edit") return editLesson(id);
+        paintLessons();
+      }catch(err){ fail(err); }
+    };
+    $("trList").onchange = async (e) => {
+      const sw2 = e.target.closest("[data-share]"); if(!sw2) return;
+      try{ await patch("/clone/knowledge/" + sw2.dataset.share, {share_agent: sw2.checked}); ok(sw2.checked ? "El agente de WhatsApp también la usa" : "Solo la usa tu clon"); }
+      catch(err){ sw2.checked = !sw2.checked; fail(err); }
+    };
+    paintLessons();
+  }
+
+  let lessonsCache = [];
+  async function paintLessons(){
+    const box = $("trList"); if(!box) return;
+    try{ lessonsCache = await get("/clone/knowledge"); }catch(err){ box.innerHTML = `<p class="error-msg">${esc(errMsg(err))}</p>`; return; }
+    const on = lessonsCache.filter((l) => l.active), off = lessonsCache.filter((l) => !l.active);
+    const item = (l) => `<details class="mx-lesson${l.active ? "" : " off"}"><summary><b>${esc(l.title)}</b>
+        <span class="badges">${l.source === "audio" ? '<span class="badge">🎤 Audio</span>' : '<span class="badge">✍️ Texto</span>'}${l.share_agent && l.active ? '<span class="badge good">🤝 Agente</span>' : ""}<small class="muted">${shortTime(l.created)}</small></span></summary>
+      <div class="mx-lesson-b">${esc(l.content)}</div>
+      ${l.transcript ? `<details class="mx-tr-d"><summary class="muted">Ver lo que dijiste</summary><div class="mx-pre">${esc(l.transcript)}</div></details>` : ""}
+      <div class="mx-row" style="margin-top:10px">${l.active ? `<label class="check" style="flex:1;font-size:13px"><input type="checkbox" data-share="${l.id}"${l.share_agent ? " checked" : ""}> Usar también en el agente de WhatsApp</label>
+        <button class="btn btn-ghost btn-sm" data-k="${l.id}" data-act="edit">Editar</button><button class="btn btn-danger btn-sm" data-k="${l.id}" data-act="del">Olvidar</button>`
+        : `<span class="muted" style="flex:1;font-size:13px">${l.replaced_by ? "Reemplazada por una lección más nueva." : "Desactivada."}</span><button class="btn btn-ghost btn-sm" data-k="${l.id}" data-act="on">Reactivar</button><button class="btn btn-danger btn-sm" data-k="${l.id}" data-act="del">Borrar</button>`}</div></details>`;
+    box.innerHTML = `<h4 class="eyebrow" style="margin:0 0 8px">Lo que aprendió · ${on.length} ${on.length === 1 ? "lección" : "lecciones"}</h4>
+      <div class="mx-lessons">${on.map(item).join("") || '<p class="muted" style="margin:0;font-size:13.5px">Todavía no le enseñaste nada. Grabá tu primer audio: “Así vendo la certificación de entrenador personal…”.</p>'}</div>
+      ${off.length ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;font-size:13px">Reemplazadas u olvidadas (${off.length})</summary><div class="mx-lessons" style="margin-top:8px">${off.map(item).join("")}</div></details>` : ""}`;
+  }
+
+  function editLesson(id){
+    const l = lessonsCache.find((x) => x.id === id); if(!l) return;
+    K().openModal(`<h2>Editar lección</h2>
+      <label class="field"><span>Título</span><input class="input" id="lsT" value="${esc(l.title)}"></label>
+      <label class="field"><span>Lo que sabe</span><textarea class="input" id="lsC" rows="12">${esc(l.content)}</textarea></label>
+      <div class="modal-actions"><button class="btn btn-ghost" data-close>Cancelar</button><button class="btn btn-primary" id="lsS">Guardar</button></div>`, (m) => {
+      m.querySelector("#lsS").onclick = (e) => busy(e.currentTarget, async () => {
+        try{ await patch("/clone/knowledge/" + id, {title: $("lsT").value, content: $("lsC").value}); K().closeModal(); ok("Lección guardada"); paintLessons(); }catch(err){ fail(err); }
+      });
+    }, true);
+  }
+
+  function paintTg(d, body){
+    const box = $("clTg");
+    const c = d.cfg;
+    if(!d.bot){
+      box.innerHTML = `<ol class="mx-steps"><li>En Telegram abrí <b>@BotFather</b> y mandá <code>/newbot</code>.</li><li>Elegí un nombre y un usuario terminado en “bot”.</li><li>Copiá el token que te da y pegalo acá.</li></ol>
+        <div class="mx-row" style="margin-top:10px"><input class="input" id="tgTok" type="password" placeholder="123456789:ABC…" style="flex:1" autocomplete="off"><button class="btn btn-primary btn-sm" id="tgGo">Conectar</button></div>`;
+      $("tgGo").onclick = (e) => busy(e.currentTarget, async () => { try{ const r = await post("/clone/telegram", {token: $("tgTok").value}); ok("Bot conectado", "@" + r.username + ". Ahora vinculá tu chat."); renderClone(body); }catch(err){ fail(err); } });
+      return;
+    }
+    box.innerHTML = `<div class="mx-prov-i on"><div class="top"><b>@${esc(d.bot.username)}</b><span class="badge ${c.telegram.chatId ? "good" : "hot"}">${c.telegram.chatId ? "Vinculado" + (c.telegram.user ? " con " + esc(c.telegram.user) : "") : "Falta vincular"}</span></div>
+      <div class="mx-row">${c.telegram.chatId ? `<a class="btn btn-ghost btn-sm" href="https://t.me/${esc(d.bot.username)}" target="_blank" rel="noopener">Abrir chat</a><button class="btn btn-ghost btn-sm" id="tgUnpair">Desvincular</button>` : `<button class="btn btn-primary btn-sm" id="tgPair">Vincular mi Telegram</button>`}
+      <button class="btn btn-danger btn-sm" id="tgOff">Quitar bot</button></div><div id="tgLink"></div></div>`;
+    const pair = $("tgPair");
+    if(pair) pair.onclick = (e) => busy(e.currentTarget, async () => {
+      try{ const r = await post("/clone/pair"); $("tgLink").innerHTML = `<p class="muted" style="font-size:13px;margin:10px 0 6px">Abrí este link desde tu celular y tocá “Iniciar”. Vence en ${r.expiresIn} minutos y sirve una sola vez.</p><a class="btn btn-primary btn-sm" href="${esc(r.url)}" target="_blank" rel="noopener">Abrir en Telegram</a>`; }
+      catch(err){ fail(err); }
+    });
+    const un = $("tgUnpair");
+    if(un) un.onclick = async () => { try{ await post("/clone/unpair"); renderClone(body); }catch(err){ fail(err); } };
+    $("tgOff").onclick = async () => {
+      if(!(await K().confirmBox("Quitar el bot", "Tu clon deja de responder por Telegram. Podés volver a conectarlo cuando quieras.", "Quitar"))) return;
+      try{ await del("/clone/telegram"); renderClone(body); }catch(err){ fail(err); }
+    };
+  }
+
+  /* =====================================================
+     CONEXIÓN
+     ===================================================== */
+  async function renderConnect(body){
+    const s = await get("/status");
+    const USE_OPTS = (v) => `<option value="">Automático</option>` + s.providers.filter((p) => p.connected).map((p) => `<option value="${p.id}"${v === p.id ? " selected" : ""}>${esc(p.label)}</option>`).join("");
+    body.innerHTML = `
+      <div class="mx-grid">
+        <div class="card mx-card"><h3><span class="ic">🔑</span>Zernio</h3><p class="sub">El puente oficial con WhatsApp Business e Instagram. Creá una cuenta de InnovaFit en zernio.com, conectá allá el número y la cuenta de Instagram, y pegá acá la clave de la API.</p>
+          ${s.zernio ? `<div class="mx-prov-i on"><div class="top"><b>Clave cargada</b><span class="mono muted">•••• ${esc(s.zernio.last4)}</span></div><div class="mx-row"><button class="btn btn-ghost btn-sm" id="zkChange">Cambiar</button><button class="btn btn-danger btn-sm" id="zkDel">Quitar</button></div></div>`
+            : `<ol class="mx-steps"><li>En zernio.com → Settings → API Keys → “Create API key”.</li><li>Pegala acá: queda solo en el servidor.</li></ol>`}
+          <div class="mx-row" id="zkForm" style="margin-top:10px" ${s.zernio ? "hidden" : ""}><input class="input" id="zkKey" type="password" placeholder="Clave de la API de Zernio" style="flex:1" autocomplete="off"><button class="btn btn-primary btn-sm" id="zkSave">Guardar</button></div>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">📱</span>Cuentas</h3><p class="sub">Qué número de WhatsApp y qué cuenta de Instagram atiende la bandeja.</p><div id="zAcc">${s.zernio ? '<div class="spinner"></div>' : '<p class="muted" style="margin:0">Primero cargá la clave de Zernio.</p>'}</div></div>
+        <div class="card mx-card"><h3><span class="ic">⚡</span>Tiempo real</h3><p class="sub">Zernio avisa a este servidor cada mensaje que entra o sale (también lo que mandás desde el celular). Cada aviso viene firmado y se verifica.</p>
+          ${s.webhook ? `<p class="mx-code">${esc(s.webhook.url)}</p><span class="badge good">Webhook registrado</span>` : '<span class="badge hot">Sin registrar</span>'}
+          <div class="mx-row" style="margin-top:12px"><button class="btn btn-ghost btn-sm" id="whReg" ${s.zernio ? "" : "disabled"}>${s.webhook ? "Volver a registrar" : "Registrar webhook"}</button><button class="btn btn-ghost btn-sm" id="whTest" ${s.webhook ? "" : "disabled"}>Probar</button>
+            <button class="btn btn-ghost btn-sm" id="syncGo" ${s.whatsapp || s.instagram ? "" : "disabled"}>Traer conversaciones</button></div>
+          ${s.sync ? `<p class="hint" style="margin:10px 0 0">Última sincronización: ${K().fmtDateTime(s.sync.at)} · ${s.sync.convs} charlas, ${s.sync.msgs} mensajes.</p>` : ""}
+        </div>
+        <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">🤖</span>Inteligencia artificial</h3><p class="sub">Cargá una o varias claves. Si un motor falla (sin cupo, sin saldo o caído), prueba el siguiente. Groq tiene plan gratis y además transcribe audios.</p>
+          <div class="mx-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${s.providers.map((p) => `
+            <div class="mx-prov-i ${p.connected ? "on" : ""}" data-pv="${p.id}"><div class="top"><b>${esc(p.label)}</b>${p.connected ? `<span class="badge good">•••• ${esc(p.last4)}</span>` : '<span class="badge">Sin clave</span>'}</div>
+              <input class="input" data-key type="password" placeholder="${p.connected ? "Nueva clave (opcional)" : "Clave de la API"}" autocomplete="off" style="margin-bottom:8px">
+              <input class="input" data-model placeholder="Modelo (vacío = ${esc(p.defaultModel)})" value="${esc(p.model || "")}" style="margin-bottom:8px">
+              <div class="mx-row"><button class="btn btn-primary btn-sm" data-save>Guardar y probar</button>${p.connected ? '<button class="btn btn-danger btn-sm" data-del>Quitar</button>' : ""}</div></div>`).join("")}</div>
+          <h4 class="eyebrow" style="margin:18px 0 10px">Qué motor usa cada función</h4>
+          <div class="mx-row">${Object.entries(s.uses).map(([k, l]) => `<label class="field"><span>${esc(l)}</span><select class="input" data-use="${k}">${USE_OPTS(s.routing[k])}</select></label>`).join("")}</div>
+          <div class="mx-row"><label class="check"><input type="checkbox" id="aiFb"${s.routing.fallback !== false ? " checked" : ""}> Si falla, probar con los otros motores</label><button class="btn btn-ghost btn-sm" id="aiRoute">Guardar</button></div>
+          <p class="hint" style="margin:12px 0 0">Audios: ${s.transcribe ? '<span style="color:var(--good)">se transcriben solos</span> (Groq, OpenAI o Gemini).' : "para transcribirlos cargá una clave de Groq, OpenAI o Gemini."}</p>
+        </div>
+        <div class="card mx-card"><h3><span class="ic">🎙️</span>ElevenLabs (voz del clon)</h3><p class="sub">Opcional: para que tu clon te responda con notas de voz.</p>
+          ${s.elevenlabs ? `<div class="mx-prov-i on"><div class="top"><b>Clave cargada</b><span class="mono muted">•••• ${esc(s.elevenlabs.last4)}</span></div><button class="btn btn-danger btn-sm" id="elDel">Quitar</button></div>`
+            : `<div class="mx-row"><input class="input" id="elKey" type="password" placeholder="Clave de ElevenLabs" style="flex:1" autocomplete="off"><button class="btn btn-primary btn-sm" id="elSave">Guardar</button></div>`}
+        </div>
+      </div>`;
+
+    const reload = () => renderConnect(body);
+    $("zkSave").onclick = (e) => busy(e.currentTarget, async () => { try{ await post("/zernio/key", {key: $("zkKey").value}); ok("Clave de Zernio guardada", "Ahora elegí el número de WhatsApp."); reload(); }catch(err){ fail(err); } });
+    if($("zkChange")) $("zkChange").onclick = () => { $("zkForm").hidden = false; $("zkKey").focus(); };
+    if($("zkDel")) $("zkDel").onclick = async () => {
+      if(!(await K().confirmBox("Quitar la clave de Zernio", "La bandeja deja de recibir y mandar mensajes hasta que cargues otra.", "Quitar"))) return;
+      try{ await del("/zernio/key"); reload(); }catch(err){ fail(err); }
+    };
+    $("whReg").onclick = (e) => busy(e.currentTarget, async () => { try{ await post("/zernio/webhook"); ok("Webhook registrado"); reload(); }catch(err){ fail(err); } });
+    $("whTest").onclick = (e) => busy(e.currentTarget, async () => { try{ await post("/zernio/webhook/test"); ok("Prueba enviada", "Zernio mandó un aviso de prueba a este servidor."); }catch(err){ fail(err); } });
+    $("syncGo").onclick = (e) => busy(e.currentTarget, async () => { try{ const r = await post("/sync"); ok("Bandeja sincronizada", r.convs + " conversaciones y " + r.msgs + " mensajes."); reload(); }catch(err){ fail(err); } });
+    body.querySelectorAll("[data-pv]").forEach((card) => {
+      const id = card.dataset.pv;
+      card.querySelector("[data-save]").onclick = (e) => busy(e.currentTarget, async () => {
+        try{ const r = await post("/ai/key", {provider: id, key: card.querySelector("[data-key]").value, model: card.querySelector("[data-model]").value}); ok("Funciona", "Modelo " + r.model + " respondió “" + r.sample + "”."); reload(); }catch(err){ fail(err); }
+      });
+      const d = card.querySelector("[data-del]");
+      if(d) d.onclick = async () => { try{ await del("/ai/key/" + id); reload(); }catch(err){ fail(err); } };
+    });
+    $("aiRoute").onclick = (e) => busy(e.currentTarget, async () => {
+      const data = {fallback: $("aiFb").checked};
+      body.querySelectorAll("[data-use]").forEach((sel) => { data[sel.dataset.use] = sel.value || null; });
+      try{ await put("/ai/routing", data); ok("Guardado"); }catch(err){ fail(err); }
+    });
+    if($("elSave")) $("elSave").onclick = (e) => busy(e.currentTarget, async () => { try{ const r = await post("/ai/key", {provider: "elevenlabs", key: $("elKey").value}); ok("ElevenLabs conectado", r.voices.length + " voces disponibles. Elegí una en Mi clon."); reload(); }catch(err){ fail(err); } });
+    if($("elDel")) $("elDel").onclick = async () => { try{ await del("/ai/key/elevenlabs"); reload(); }catch(err){ fail(err); } };
+
+    if(s.zernio){
+      try{
+        const acc = await get("/zernio/accounts");
+        const accItem = (a, plat, cur) => `<label class="mx-acc ${cur && cur.id === a.id ? "on" : ""}"><input type="radio" name="acc_${plat}" value="${esc(a.id)}"${cur && cur.id === a.id ? " checked" : ""}><div><b>${esc(plat === "instagram" ? "@" + (a.username || a.name) : a.name)}</b><small>${esc(plat === "instagram" ? a.name : a.phone)}${a.quality ? " · calidad " + esc(a.quality) : ""}${!a.active ? " · necesita reconectarse en Zernio" : ""}</small></div></label>`;
+        $("zAcc").innerHTML = `
+          <h4 class="eyebrow" style="margin:0 0 8px">WhatsApp</h4>
+          ${acc.whatsapp.length ? acc.whatsapp.map((a) => accItem(a, "whatsapp", s.whatsapp)).join("") : '<p class="hint" style="margin:0 0 10px">No hay números de WhatsApp en tu cuenta de Zernio. Conectalo allá (Accounts → WhatsApp) y volvé.</p>'}
+          <h4 class="eyebrow" style="margin:14px 0 8px">Instagram</h4>
+          ${acc.instagram.length ? `<label class="mx-acc ${!s.instagram ? "on" : ""}"><input type="radio" name="acc_instagram" value=""${!s.instagram ? " checked" : ""}><div><b>No usar Instagram</b></div></label>` + acc.instagram.map((a) => accItem(a, "instagram", s.instagram)).join("") : '<p class="hint" style="margin:0">Sin cuentas de Instagram en Zernio.</p>'}`;
+        $("zAcc").onchange = async (e) => {
+          const r = e.target; if(r.type !== "radio") return;
+          try{ const out = await post("/zernio/account", {platform: r.name === "acc_instagram" ? "instagram" : "whatsapp", id: r.value}); ok("Cuenta elegida", out.webhook ? "Webhook registrado: ya llegan los mensajes." : ""); reload(); }catch(err){ fail(err); }
+        };
+      }catch(err){ $("zAcc").innerHTML = `<p class="error-msg">${esc(errMsg(err))}</p>`; }
+    }
+  }
+
+  window.AdminMensajes = {render, leave};
+})();
