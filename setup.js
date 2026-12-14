@@ -666,6 +666,9 @@ async function setupMessaging(usersId, leadsId) {
       { name: "next_followup", type: "date" },
       { name: "followup_note", type: "text", max: 400 },
       { name: "followup_notified", type: "bool" },
+      { name: "proofs_sent", type: "json", maxSize: 5000 }, // testimonios ya enviados en esta charla
+      { name: "nudged_for", type: "date" }, // window_until del silencio al que ya se le hizo seguimiento automático
+      { name: "nudged_at", type: "date" },
       ...created(),
     ],
     indexes: [
@@ -810,6 +813,23 @@ async function setupMessaging(usersId, leadsId) {
       { name: "chars", type: "number" },
       { name: "active", type: "bool" },
       { name: "share_agent", type: "bool" },
+      ...created(),
+    ],
+  });
+  // Testimonios de egresados que el agente manda cuando encajan con el contacto.
+  // Los archivos se sirven por URL (WhatsApp los descarga desde /pb/api/files/...).
+  await upsertCollection({
+    name: "wa_proofs", type: "base",
+    listRule: TEAM, viewRule: TEAM, createRule: ADMIN, updateRule: ADMIN, deleteRule: ADMIN,
+    fields: [
+      { name: "person", type: "text", required: true, max: 120 },
+      { name: "city", type: "text", max: 80 },
+      { name: "profile", type: "text", max: 400 }, // a quién le sirve: "no entrenaba", "mamá con poco tiempo"…
+      { name: "quote", type: "text", max: 1200 }, // lo que dijo (o el testimonio escrito)
+      { name: "kind", type: "select", values: ["audio", "video", "image", "texto"], maxSelect: 1 },
+      { name: "file", type: "file", maxSelect: 1, maxSize: 16 * 1024 * 1024, mimeTypes: ["audio/mpeg", "audio/ogg", "audio/mp4", "audio/aac", "audio/x-m4a", "video/mp4", "video/3gpp", "image/jpeg", "image/png", "image/webp"] },
+      { name: "active", type: "bool" },
+      { name: "sends", type: "number" },
       ...created(),
     ],
   });

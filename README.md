@@ -155,3 +155,13 @@ journalctl -u innovafit-deploy -n 50       # últimos despliegues
 - **Resumen automático:** cuando una charla lleva 3 minutos sin mensajes nuevos, la IA resume la conversación y propone de 1 a 3 tareas y un seguimiento. Se puede rehacer con "Actualizar".
 - **Avisos:** cuando vence una tarea o llega la fecha de un seguimiento, se notifica a la persona asignada, o a los administradores si no hay nadie asignado.
 - **Crear lead:** crea el `promo_leads` con los datos de la ficha (el correo es opcional) en estado *Contactado*. Recién ahí el lead aparece en el **Pipeline** (`#/pipeline`), un tablero con las columnas Nuevos, Contactados, En checkout, Pagados y Descartados. Las tarjetas se arrastran entre columnas; para pasar a Pagado hay que confirmar el pago en Inscripciones.
+
+### Enamorar al cliente: seguimiento, testimonios y acompañamiento (lib/msg/care.js)
+
+- **Seguimiento a los que se enfrían** (Agente IA → 🔁): si un contacto deja de responder (20 h por defecto), el agente le escribe **una sola vez por silencio** antes de que cierre la ventana de 24 h. Aporta algo útil, puede incluir un testimonio y termina con una pregunta fácil. Solo de 9 a 21 h, nunca a alumnos ni a charlas derivadas, y respeta a quién le responde el agente. Revisa cada 5 min.
+- **Testimonios** (Agente IA → 🌟, colección `wa_proofs`): audio, video MP4, foto o texto de egresados, con "a quién le sirve". El agente los ve en su prompt y los manda con la herramienta `enviar_testimonio`, sin repetir en la misma charla. WhatsApp descarga los archivos desde `/pb/api/files/...`.
+- **Acompañamiento** (Avisos, nuevos tipos):
+  - *bienvenida* cuando un lead pasa a Pagado, con nota de voz y link al campus.
+  - *avance* al 50 % y al 100 % de un curso.
+  - *acreditado*: felicitación con pedido de referidos.
+  - Si la ventana de 24 h está abierta, el mensaje lo escribe la IA. Si no, va por plantilla: la de pago o la nueva `innovafit_acompanamiento` (hay que crearla en Avisos).

@@ -313,6 +313,31 @@
     finally{ btn.disabled = false; ta.focus(); }
   }
 
+  /* ---------- testimonios (pestaña Agente IA) ---------- */
+  const PF_KIND = {audio: "🎧 Audio", video: "🎬 Video", image: "🖼️ Foto", texto: "💬 Texto"};
+  async function paintProofs(){
+    const box = $("pfList"); if(!box) return;
+    let list = [];
+    try{ list = await pb.collection("wa_proofs").getFullList({sort: "-created"}); }catch(err){ box.innerHTML = `<p class="muted">${esc(err.message)}</p>`; return; }
+    if(!$("pfList")) return;
+    const url = (r) => (pb.baseURL || pb.baseUrl || "/pb").replace(/\/$/, "") + "/api/files/" + r.collectionId + "/" + r.id + "/" + encodeURIComponent(r.file);
+    box.innerHTML = list.length ? list.map((r) => `<div class="mx-proof${r.active ? "" : " off"}" data-p="${r.id}">
+        <div class="mx-proof-m">${r.file ? (r.kind === "video" ? `<video src="${esc(url(r))}" controls preload="none"></video>` : r.kind === "image" ? `<img src="${esc(url(r))}" alt="" loading="lazy">` : `<audio src="${esc(url(r))}" controls preload="none"></audio>`) : ""}</div>
+        <div class="mx-proof-t"><b>${esc(r.person)}${r.city ? ` <small class="muted">· ${esc(r.city)}</small>` : ""}</b><small>${PF_KIND[r.kind] || ""} · enviado ${r.sends || 0} ${r.sends === 1 ? "vez" : "veces"}</small>
+          ${r.profile ? `<span><i>Le sirve a:</i> ${esc(r.profile)}</span>` : ""}${r.quote ? `<q>${esc(r.quote)}</q>` : ""}</div>
+        ${isAdmin() ? `<div class="mx-proof-a">${sw("pfOn" + r.id, r.active, 1)}<button class="mx-x" data-del title="Borrar">✕</button></div>` : ""}
+      </div>`).join("") : `<p class="muted" style="margin:0">Todavía no hay testimonios. Agregá el primero: un audio de WhatsApp de un egresado contando cómo le fue funciona perfecto.</p>`;
+    box.onchange = async (e) => {
+      const row = e.target.closest("[data-p]"); if(!row || e.target.type !== "checkbox") return;
+      try{ await pb.collection("wa_proofs").update(row.dataset.p, {active: e.target.checked}); row.classList.toggle("off", !e.target.checked); }catch(err){ fail(err); }
+    };
+    box.onclick = async (e) => {
+      const row = e.target.closest("[data-p]"); if(!row || !e.target.closest("[data-del]")) return;
+      if(!await K().confirmBox("Borrar testimonio", "El agente deja de usarlo. No se puede deshacer.")) return;
+      try{ await pb.collection("wa_proofs").delete(row.dataset.p); row.remove(); ok("Testimonio borrado"); }catch(err){ fail(err); }
+    };
+  }
+
   /* ---------- panel lateral: lead, resumen, tareas, seguimiento, datos y ajustes ---------- */
   const CFIELDS = [["name", "Nombre"], ["email", "Correo"], ["city", "Ciudad"], ["country", "País"], ["programTitle", "Certificación que le interesa"],
     ["isTrainer", "¿Ya entrena?"], ["goal", "Objetivo"], ["payment", "Pago / presupuesto"], ["timing", "Cuándo quiere empezar"], ["objections", "Dudas u objeciones"]];
@@ -365,6 +390,7 @@
           <input class="input" id="sdFuNote" placeholder="Qué decirle (ej: mandarle el temario)" value="${esc(c.followup_note || "")}">
           <div class="mx-quick">${[["Hoy", 0], ["Mañana", 1], ["3 días", 3], ["1 semana", 7]].map(([l, d]) => `<button class="btn btn-ghost btn-sm" data-fd="${d}">${l}</button>`).join("")}${c.next_followup ? '<button class="btn btn-ghost btn-sm" data-fd="x">Quitar</button>' : ""}</div>
           ${c.next_followup ? `<small class="muted">Te aviso ${dueLabel(c.next_followup)}${c.followup_notified ? " · ya se avisó" : ""}</small>` : ""}
+          ${c.nudged_at ? `<small class="muted">🔁 El agente le escribió solo para retomar: ${esc(shortTime(c.nudged_at))}</small>` : ""}
         </div>
         <h4>Tareas</h4>
         <div id="sdTasks" class="mx-tasks"><span class="muted" style="font-size:12.5px">Cargando…</span></div>
@@ -635,6 +661,23 @@
           <div class="mx-opt"><div><b>Acciones</b><small>Llenar la ficha del cliente mientras charla, anotar el interés, etiquetar, avisar al equipo y derivar. El lead lo creás vos con el botón Crear lead.</small></div>${sw("agTools", c.tools, 1)}</div>
           <div class="mx-opt"><div><b>Avisos al equipo</b><small>Campana del panel y notificación al celular (ntfy) por cada mensaje nuevo.</small></div>${sw("agNotify", c.notify, 1)}</div>
         </div>
+        <div class="card mx-card"><h3><span class="ic">🔁</span>Seguimiento a los que se enfrían</h3><p class="sub">Si un contacto deja de responder, el agente le escribe una sola vez con algo útil (la duda que quedó, un dato o un testimonio) y una pregunta fácil, antes de que WhatsApp cierre la ventana de 24 h. Solo de 9 a 21 h, nunca a alumnos ni a charlas que sigue una persona.</p>
+          <div class="mx-opt"><div><b>Seguimiento automático</b><small>Respeta a quién le responde el agente y si está encendido.</small></div>${sw("agNudge", c.nudge.enabled, 1)}</div>
+          <label class="field"><span>Escribirle después de (horas sin respuesta)</span><input class="input" type="number" min="2" max="22" data-k="nudge.afterHours" value="${esc(c.nudge.afterHours)}"></label>
+          <div class="mx-opt"><div><b>Puede usar testimonios</b><small>Si hay uno que encaje con su caso, lo manda.</small></div>${sw("agNudgeProofs", c.nudge.proofs, 1)}</div>
+        </div>
+        <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">🌟</span>Testimonios de egresados</h3><p class="sub">Audios, videos, fotos o frases de alumnos que ya se formaron. El agente manda el que más se parece a cada contacto cuando duda si funciona, si sirve sin experiencia, si consigue trabajo o si vale el precio. Contale a quién le sirve cada uno.</p>
+          <div id="pfList" class="mx-proofs"><span class="muted">Cargando…</span></div>
+          ${isAdmin() ? `<details class="mx-pfadd"><summary class="btn btn-ghost btn-sm">+ Agregar testimonio</summary>
+            <div class="mx-pfform">
+              <label class="field"><span>Quién</span><input class="input" id="pfPerson" placeholder="Ana López"></label>
+              <label class="field"><span>Ciudad</span><input class="input" id="pfCity" placeholder="Guadalajara"></label>
+              <label class="field" style="grid-column:1/-1"><span>A quién le sirve (cuándo mandarlo)</span><input class="input" id="pfProfile" placeholder="No entrenaba, trabajaba en oficina; hoy tiene sus propios clientes"></label>
+              <label class="field" style="grid-column:1/-1"><span>Lo que dijo (o el testimonio escrito)</span><textarea class="input" id="pfQuote" rows="2" placeholder="“Pensé que no iba a poder y a los 3 meses ya tenía mis primeros clientes”"></textarea></label>
+              <label class="field" style="grid-column:1/-1"><span>Archivo (opcional): audio, video MP4 o foto · hasta 16 MB</span><input class="input" type="file" id="pfFile" accept="audio/*,video/mp4,video/3gpp,image/jpeg,image/png,image/webp"></label>
+              <button class="btn btn-primary btn-sm" id="pfSave">Guardar testimonio</button>
+            </div></details>` : ""}
+        </div>
         <div class="card mx-card"><h3><span class="ic">🧪</span>Probalo</h3><p class="sub">Escribí o mandá un audio como si fueras un contacto. No se manda ni se guarda nada; usa los cambios sin guardar. Así le llegarían las respuestas al cliente.</p>
           <div class="mx-phone"><div class="scr" id="agScr"><div class="mx-empty" style="padding:20px">Ej: “Hola, ¿cuánto cuesta la certificación de entrenador personal?” o tocá 🎙️ y preguntalo con tu voz.</div></div></div>
           <div class="mx-row mx-clin" style="margin-top:10px"><button class="btn btn-ghost btn-sm mx-mic" id="agMic" title="Tocá para grabar y otra vez para mandar">🎙️</button><input class="input" id="agTry" placeholder="Mensaje de prueba" style="flex:1"><button class="btn btn-primary btn-sm" id="agGo">Probar</button></div>
@@ -662,6 +705,25 @@
     };
     const bindSw = (id, key) => { $(id).onchange = (e) => { c[key] = e.target.checked; dirty(); }; };
     bindSw("agIg", "instagram"); bindSw("agTools", "tools"); bindSw("agNotify", "notify");
+    $("agNudge").onchange = (e) => { c.nudge.enabled = e.target.checked; dirty(); };
+    $("agNudgeProofs").onchange = (e) => { c.nudge.proofs = e.target.checked; dirty(); };
+    paintProofs();
+    if($("pfSave")) $("pfSave").onclick = (e) => busy(e.currentTarget, async () => {
+      const person = $("pfPerson").value.trim(), quote = $("pfQuote").value.trim(), file = $("pfFile").files[0];
+      if(!person) return fail("Escribí quién es.");
+      if(!file && !quote) return fail("Subí un archivo o escribí lo que dijo.");
+      if(file && file.size > 16 * 1024 * 1024) return fail("El archivo pasa de 16 MB (el límite de WhatsApp).");
+      const fd = new FormData();
+      fd.append("person", person); fd.append("city", $("pfCity").value.trim()); fd.append("profile", $("pfProfile").value.trim()); fd.append("quote", quote);
+      fd.append("kind", !file ? "texto" : /^video\//.test(file.type) ? "video" : /^image\//.test(file.type) ? "image" : "audio");
+      fd.append("active", "true"); fd.append("sends", "0");
+      if(file) fd.append("file", file);
+      try{
+        await pb.collection("wa_proofs").create(fd);
+        ["pfPerson", "pfCity", "pfProfile", "pfQuote", "pfFile"].forEach((id) => { $(id).value = ""; });
+        ok("Testimonio guardado", "El agente ya lo puede usar."); paintProofs();
+      }catch(err){ fail(err); }
+    });
     $("agOn").onchange = async (e) => {
       c.enabled = e.target.checked;
       try{ c = await put("/agent", c); ok(c.enabled ? "Agente encendido" : "Agente apagado"); renderAgent(body); }
