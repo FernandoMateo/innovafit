@@ -1,0 +1,113 @@
+/* Menú móvil estilo app: barra inferior con gota líquida, barra superior y hoja "Más".
+   Solo en pantallas de hasta 900 px; en computadora queda el menú lateral de siempre. */
+.m-top,.dock,.m-sheet,.m-scrim{display:none}
+
+@media (max-width:900px){
+  html body .rail{display:none}
+  .main{padding-bottom:calc(110px + env(safe-area-inset-bottom)) !important}
+
+  /* ---------- barra superior ---------- */
+  .m-top{display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:40;
+    padding:calc(8px + env(safe-area-inset-top)) 14px 8px;min-height:56px;
+    background:rgba(10,10,13,.72);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);
+    border-bottom:1px solid rgba(255,255,255,.06)}
+  .m-top img{height:20px;width:auto}
+  .m-top b{flex:1;font-size:15px;font-weight:700;letter-spacing:.01em;text-align:center;margin-right:-30px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:mTitle .45s cubic-bezier(.2,.9,.25,1)}
+  .m-topbtn{position:relative;width:40px;height:40px;border-radius:14px;border:0;display:grid;place-items:center;
+    background:rgba(255,255,255,.06);color:var(--fg,#fff);cursor:pointer;transition:transform .2s}
+  .m-topbtn:active{transform:scale(.88)}
+  .m-topbtn svg{width:20px;height:20px}
+  .m-topbtn i{position:absolute;top:8px;right:9px;width:8px;height:8px;border-radius:50%;background:#ffc93c;box-shadow:0 0 0 2px #0a0a0d;animation:mPulse 1.8s infinite}
+  @keyframes mTitle{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @keyframes mPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.35)}}
+
+  /* ---------- barra inferior con gota ---------- */
+  .dock{display:block;position:fixed;z-index:60;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));height:66px;
+    transition:transform .5s cubic-bezier(.32,1.3,.4,1),opacity .3s}
+  body.m-kb .dock,body:has(.mx-inbox.has-conv) .dock,body.m-sheet-open .dock{transform:translateY(160%);opacity:0;pointer-events:none}
+  .dock-shadow{position:absolute;inset:0;border-radius:26px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07)}
+  .dock-goo{position:absolute;inset:-30px 0 0;filter:url(#dockGoo);pointer-events:none}
+  .dock-bar{position:absolute;left:0;right:0;bottom:0;height:66px;border-radius:26px;background:#17171d}
+  .dock-bx{position:absolute;left:0;bottom:0;height:66px;transition:transform .62s cubic-bezier(.68,-.35,.27,1.35),width .3s}
+  .dock-blob{position:absolute;left:50%;top:-20px;width:54px;height:54px;margin-left:-27px;border-radius:50%;
+    background:linear-gradient(135deg,#ff4d1f,#ff8a00 55%,#ffc93c)}
+  .dock-blob.go{animation:mDrop .7s cubic-bezier(.3,.9,.3,1.2)}
+  @keyframes mDrop{
+    0%{transform:translateY(0) scale(1)}
+    30%{transform:translateY(22px) scale(1.5,.55)}
+    60%{transform:translateY(-6px) scale(.86,1.16)}
+    80%{transform:translateY(2px) scale(1.06,.95)}
+    100%{transform:translateY(0) scale(1)}
+  }
+  .dock-items{position:absolute;inset:0;display:flex}
+  .dock-i{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;
+    padding:0 0 10px;border:0;background:transparent;color:rgba(255,255,255,.5);text-decoration:none;cursor:pointer;
+    overflow:visible;-webkit-tap-highlight-color:transparent;font:inherit}
+  .dock-ic{position:relative;display:grid;place-items:center;width:30px;height:30px;
+    transition:transform .55s cubic-bezier(.34,1.7,.5,1),color .3s}
+  .dock-ic svg{width:22px;height:22px;transition:transform .3s}
+  .dock-l{font-size:10.5px;font-weight:700;letter-spacing:.02em;transition:color .3s,transform .4s;max-width:76px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dock-i.on{color:#fff}
+  .dock-i.on .dock-ic{transform:translateY(-14px);color:#1a0d00}
+  .dock-i.on .dock-ic svg{transform:scale(1.08)}
+  .dock-i.on .dock-l{transform:translateY(-1px)}
+  .dock-i:active .dock-ic svg{transform:scale(.8)}
+  .dock-n{position:absolute;top:-4px;right:-9px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;
+    background:#ff3b30;color:#fff;font-size:10.5px;font-weight:800;line-height:18px;text-align:center;
+    box-shadow:0 0 0 2px #17171d;animation:mPop .5s cubic-bezier(.34,1.8,.5,1)}
+  .dock-n.dot{min-width:9px;width:9px;height:9px;padding:0;top:0;right:-3px}
+  .dock-i.on .dock-n{box-shadow:0 0 0 2px #ff8a00}
+  @keyframes mPop{from{transform:scale(0)}to{transform:scale(1)}}
+
+  /* gotita al tocar */
+  .m-drip{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle,rgba(255,170,60,.55),rgba(255,120,40,0) 70%);animation:mDrip .65s ease-out forwards}
+  @keyframes mDrip{from{transform:scale(0);opacity:1}to{transform:scale(9);opacity:0}}
+
+  /* ---------- hoja "Más" ---------- */
+  .m-scrim{display:block;position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    opacity:0;pointer-events:none;transition:opacity .35s}
+  body.m-sheet-open .m-scrim{opacity:1;pointer-events:auto}
+  body.m-sheet-open{overflow:hidden}
+  .m-sheet{display:block;position:fixed;z-index:71;left:0;right:0;bottom:0;max-height:86dvh;overflow:auto;overscroll-behavior:contain;
+    padding:6px 18px calc(18px + env(safe-area-inset-bottom));border-radius:30px 30px 0 0;
+    background:linear-gradient(180deg,#1b1b22,#121217);box-shadow:0 -20px 60px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.06);
+    transform:translateY(105%);transition:transform .55s cubic-bezier(.32,1.25,.4,1)}
+  body.m-sheet-open .m-sheet{transform:translateY(0)}
+  .m-grab{display:grid;place-items:center;height:26px;cursor:grab}
+  .m-grab span{width:42px;height:5px;border-radius:99px;background:rgba(255,255,255,.22)}
+  .m-me{display:flex;align-items:center;gap:12px;padding:6px 4px 16px;border-bottom:1px solid rgba(255,255,255,.07);margin-bottom:16px}
+  .m-me b{display:block;font-size:15px}
+  .m-me small{color:rgba(255,255,255,.5);font-size:12.5px}
+  .m-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 8px}
+  @media (max-width:360px){.m-grid{grid-template-columns:repeat(3,1fr)}}
+  .m-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;text-decoration:none;color:rgba(255,255,255,.75);
+    overflow:hidden;border-radius:18px;padding:4px 0;-webkit-tap-highlight-color:transparent;opacity:0}
+  body.m-sheet-open .m-tile{animation:mTile .55s cubic-bezier(.34,1.56,.5,1) forwards;animation-delay:calc(var(--i) * 28ms + 80ms)}
+  @keyframes mTile{from{opacity:0;transform:translateY(26px) scale(.55)}to{opacity:1;transform:none}}
+  .m-tile span{position:relative;display:grid;place-items:center;width:56px;height:56px;border-radius:20px;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.06);transition:transform .25s cubic-bezier(.34,1.8,.5,1)}
+  .m-tile:active span{transform:scale(.86)}
+  .m-tile svg{width:24px;height:24px}
+  .m-tile small{font-size:11.5px;font-weight:600;text-align:center;line-height:1.2}
+  .m-tile.on{color:#fff}
+  .m-tile.on span{background:linear-gradient(135deg,#ff4d1f,#ff8a00 55%,#ffc93c);color:#1a0d00;border-color:transparent;box-shadow:0 8px 22px rgba(255,120,30,.35)}
+  .m-tile span b{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ff3b30;color:#fff;font-size:10.5px;line-height:18px}
+  .m-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:22px}
+  .m-act{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border-radius:16px;border:0;
+    background:rgba(255,255,255,.05);color:rgba(255,255,255,.8);font:inherit;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;
+    transition:transform .2s}
+  .m-act:active{transform:scale(.92)}
+  .m-act svg{width:20px;height:20px}
+  .m-act.out{color:#ff8a7a}
+
+  /* la bandeja ocupa el alto disponible entre la barra superior y la gota */
+  .mx-inbox{height:calc(100dvh - 250px - env(safe-area-inset-bottom)) !important;min-height:420px}
+  .mx-inbox.has-conv{height:calc(100dvh - 150px) !important}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .dock-bx,.dock-ic,.m-sheet{transition:none}
+  .dock-blob.go,.m-tile,.m-drip{animation:none !important;opacity:1}
+}

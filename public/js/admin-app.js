@@ -1,6 +1,7 @@
 /* Panel de InnovaFit como app: instalarla en el celular/iPad/computadora y recibir notificaciones push
    (mensajes, seguimientos, tareas…) aunque esté cerrada. */
 (() => {
+  const {pb, esc} = UI;
   const ua = navigator.userAgent;
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/.test(ua);
