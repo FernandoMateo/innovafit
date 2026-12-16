@@ -599,7 +599,7 @@
     let c = JSON.parse(JSON.stringify(cfg));
     const lines = (a) => (a || []).join("\n");
     body.innerHTML = `
-      ${!hasAI ? `<div class="card mx-card" style="margin-bottom:16px;border-color:rgba(255,201,60,.4)"><b>Falta una IA.</b> <span class="muted">Cargá una clave de Gemini, ChatGPT, Grok o Groq en <a href="#/mensajes/conexion" style="color:var(--yellow)">Conexión</a> para que el agente pueda responder.</span></div>` : ""}
+      ${!hasAI ? `<div class="card mx-card" style="margin-bottom:16px;border-color:rgba(255,201,60,.4)"><b>Falta una IA.</b> <span class="muted">Cargá una clave de Claude, Gemini, ChatGPT, Grok o Groq en <a href="#/mensajes/conexion" style="color:var(--yellow)">Conexión</a> para que el agente pueda responder.</span></div>` : ""}
       <div class="mx-hero ${c.enabled ? "" : "off"}" id="agHero">
         <div class="grow"><h2>${c.enabled ? "El agente está respondiendo" : "El agente está apagado"}</h2>
         <p>Contesta los WhatsApp${c.instagram ? " y los directos de Instagram" : ""} con el catálogo, los precios y las promociones vigentes de InnovaFit. Si alguien pide un asesor, te avisa y se corre.</p></div>
@@ -1645,7 +1645,7 @@
             <button class="btn btn-ghost btn-sm" id="syncGo" ${s.whatsapp || s.instagram ? "" : "disabled"}>Traer conversaciones</button></div>
           ${s.sync ? `<p class="hint" style="margin:10px 0 0">Última sincronización: ${K().fmtDateTime(s.sync.at)} · ${s.sync.convs} charlas, ${s.sync.msgs} mensajes.</p>` : ""}
         </div>
-        <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">🤖</span>Inteligencia artificial</h3><p class="sub">Cargá una o varias claves. Si un motor falla (sin cupo, sin saldo o caído), prueba el siguiente. Groq tiene plan gratis y además transcribe audios.</p>
+        <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">🤖</span>Inteligencia artificial</h3><p class="sub">Cargá una o varias claves. Si un motor falla (sin cupo, sin saldo o caído), prueba el siguiente. Claude es el más inteligente para atender y vender; Groq tiene plan gratis y además transcribe audios.</p>
           <div class="mx-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${s.providers.map((p) => `
             <div class="mx-prov-i ${p.connected ? "on" : ""}" data-pv="${p.id}"><div class="top"><b>${esc(p.label)}</b>${p.connected ? `<span class="badge good">•••• ${esc(p.last4)}</span>` : '<span class="badge">Sin clave</span>'}</div>
               <input class="input" data-key type="password" placeholder="${p.connected ? "Nueva clave (opcional)" : "Clave de la API"}" autocomplete="off" style="margin-bottom:8px">
