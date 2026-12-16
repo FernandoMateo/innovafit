@@ -416,6 +416,8 @@
       <div class="mx-spane" ${tab === "ajustes" ? "" : "hidden"}>
         <h4>Respuestas de la IA</h4>
         <div class="mx-seg3" id="sdAi">${[["auto", "Según reglas"], ["on", "Siempre"], ["off", "Nunca"]].map(([v, l]) => `<button data-v="${v}" class="${(c.ai_mode || "auto") === v ? "on" : ""}">${l}</button>`).join("")}</div>
+        <div class="mx-ainote" id="sdAiNote">${c.ai_note ? `🤖 ${esc(c.ai_note)}${c.ai_note_at ? `<small>${K().fmtDateTime(c.ai_note_at)}</small>` : ""}` : '<span class="muted">🤖 Todavía no hay registro de lo que hizo la IA en esta charla.</span>'}</div>
+        <button class="btn btn-ghost btn-sm" id="sdAiNow" style="width:100%;margin-top:8px">⚡ Responder ahora con IA</button>
         <h4>Asignada a</h4>
         <select class="input" id="sdAs"><option value="">Sin asignar</option>${team.map((u) => `<option value="${u.id}"${c.assignee === u.id ? " selected" : ""}>${esc(u.name || u.email)}${u.role === "agent" ? " (asesor)" : ""}</option>`).join("")}</select>
         <h4>Etiquetas</h4>
@@ -475,6 +477,14 @@
     $("sdTags").onclick = (e) => { const b = e.target.closest("[data-rm]"); if(b) save({tags: tags.filter((t) => t !== b.dataset.rm)}).then(() => { side.dataset.c = ""; paintSide(); }); };
     $("sdTag").onkeydown = (e) => { if(e.key === "Enter" && e.target.value.trim()){ e.preventDefault(); save({tags: [...tags, e.target.value.trim()]}).then(() => { side.dataset.c = ""; paintSide(); }); } };
     $("sdDone").onclick = () => save({status: c.status === "done" ? "open" : "done"}).then(() => { side.dataset.c = ""; paintSide(); paintHead(); });
+    $("sdAiNow").onclick = (e) => busy(e.currentTarget, async () => {
+      try{
+        const r = await post("/conversations/" + c.id + "/ai-reply");
+        if(r.ok) ok("La IA respondió", r.note); else fail(new Error(r.note));
+      }catch(err){ fail(err); }
+      try{ S.cur = await pb.collection("wa_conversations").getOne(c.id); }catch{}
+      side.dataset.c = ""; paintSide(); paintHead();
+    });
     if($("sdPurge")) $("sdPurge").onclick = async () => { if(await purge("conv", c.id, c.name || (c.phone ? "+" + c.phone : ""), !!c.lead)){ closeThread(); loadList(); } };
     paintLead(c);
     if(tab === "seguimiento") paintTasks(c);

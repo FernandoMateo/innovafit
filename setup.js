@@ -669,6 +669,8 @@ async function setupMessaging(usersId, leadsId) {
       { name: "proofs_sent", type: "json", maxSize: 5000 }, // testimonios ya enviados en esta charla
       { name: "nudged_for", type: "date" }, // window_until del silencio al que ya se le hizo seguimiento automático
       { name: "nudged_at", type: "date" },
+      { name: "ai_note", type: "text", max: 400 }, // por qué la IA respondió o no la última vez
+      { name: "ai_note_at", type: "date" },
       ...created(),
     ],
     indexes: [

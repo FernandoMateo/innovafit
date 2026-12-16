@@ -348,3 +348,5 @@
 .mx-card-l:hover .t .mx-del,.mx-card-l .t .mx-del:focus{opacity:.75}
 .mx-card-l .t .mx-del:hover{opacity:1;background:rgba(255,90,90,.18)}
 @media (hover:none){.mx-card-l .t .mx-del{opacity:.6}}
+.mx-ainote{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:12.5px;line-height:1.45}
+.mx-ainote small{display:block;opacity:.55;margin-top:3px;font-size:11px}
