@@ -1666,7 +1666,8 @@
         <div class="card mx-card"><h3><span class="ic">⚡</span>Tiempo real</h3><p class="sub">Zernio avisa a este servidor cada mensaje que entra o sale (también lo que mandás desde el celular). Cada aviso viene firmado y se verifica.</p>
           ${s.webhook ? `<p class="mx-code">${esc(s.webhook.url)}</p><span class="badge good">Webhook registrado</span>` : '<span class="badge hot">Sin registrar</span>'}
           <div class="mx-row" style="margin-top:12px"><button class="btn btn-ghost btn-sm" id="whReg" ${s.zernio ? "" : "disabled"}>${s.webhook ? "Volver a registrar" : "Registrar webhook"}</button><button class="btn btn-ghost btn-sm" id="whTest" ${s.webhook ? "" : "disabled"}>Probar</button>
-            <button class="btn btn-ghost btn-sm" id="syncGo" ${s.whatsapp || s.instagram ? "" : "disabled"}>Traer conversaciones</button></div>
+            <button class="btn btn-ghost btn-sm" id="syncGo" ${s.whatsapp || s.instagram ? "" : "disabled"}>Traer conversaciones</button>
+            <button class="btn btn-primary btn-sm" id="zDiag" ${s.zernio ? "" : "disabled"}>🩺 Revisar envío</button></div>
           ${s.sync ? `<p class="hint" style="margin:10px 0 0">Última sincronización: ${K().fmtDateTime(s.sync.at)} · ${s.sync.convs} charlas, ${s.sync.msgs} mensajes.</p>` : ""}
         </div>
         <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">🤖</span>Inteligencia artificial</h3><p class="sub">Cargá una o varias claves. Si un motor falla (sin cupo, sin saldo o caído), prueba el siguiente. Claude es el más inteligente para atender y vender; Groq tiene plan gratis y además transcribe audios.</p>
@@ -1695,6 +1696,17 @@
       try{ await del("/zernio/key"); reload(); }catch(err){ fail(err); }
     };
     $("whReg").onclick = (e) => busy(e.currentTarget, async () => { try{ await post("/zernio/webhook"); ok("Webhook registrado"); reload(); }catch(err){ fail(err); } });
+    $("zDiag").onclick = (e) => busy(e.currentTarget, async () => {
+      try{
+        const d = await post("/zernio/diagnose");
+        const allOk = d.checks.every((c) => c.ok);
+        K().openModal(`<h2>Revisión de envío</h2>
+          <p class="muted" style="margin-top:-4px">${allOk ? "Zernio deja mandar mensajes y audios. Si algún envío falló, el motivo está abajo." : "Encontramos qué impide mandar mensajes. Arreglalo en zernio.com y volvé a revisar."}</p>
+          <div style="display:grid;gap:10px;margin:14px 0">${d.checks.map((c) => `<div class="mx-prov-i${c.ok ? " on" : ""}" style="${c.ok ? "" : "border-color:rgba(255,90,90,.55)"}"><div class="top"><b>${c.ok ? "✅" : "❌"} ${esc(c.title)}</b></div><div style="font-size:.9rem">${esc(c.detail)}</div></div>`).join("")}</div>
+          ${d.recent.length ? `<h4 class="eyebrow" style="margin:6px 0 8px">Últimos envíos que fallaron</h4><div style="display:grid;gap:6px">${d.recent.map((r) => `<div class="mx-prov-i"><div class="muted" style="font-size:.78rem">${esc(r.what)} · ${K().fmtDateTime(r.at)}</div><div style="font-size:.88rem">${esc(r.error)}</div></div>`).join("")}</div>` : ""}
+          <div class="mx-row" style="justify-content:flex-end;margin-top:16px"><button class="btn btn-ghost" data-close>Cerrar</button></div>`);
+      }catch(err){ fail(err); }
+    });
     $("whTest").onclick = (e) => busy(e.currentTarget, async () => { try{ await post("/zernio/webhook/test"); ok("Prueba enviada", "Zernio mandó un aviso de prueba a este servidor."); }catch(err){ fail(err); } });
     $("syncGo").onclick = (e) => busy(e.currentTarget, async () => { try{ const r = await post("/sync"); ok("Bandeja sincronizada", r.convs + " conversaciones y " + r.msgs + " mensajes."); reload(); }catch(err){ fail(err); } });
     body.querySelectorAll("[data-pv]").forEach((card) => {
