@@ -1629,7 +1629,31 @@
      CONEXIÓN
      ===================================================== */
   async function renderConnect(body){
-    const s = await get("/status");
+    const [s, cu] = await Promise.all([get("/status"), get("/ai/usage").catch(() => null)]);
+    const usd = (n) => "US$ " + (n >= 1 ? n.toFixed(2) : n >= 0.01 ? n.toFixed(3) : n.toFixed(4));
+    const USE_LABEL = {whatsapp: "Agente de WhatsApp", copilot: "Copiloto", clone: "Mi clon", fondo: "Resúmenes y memoria", prueba: "Pruebas de clave"};
+    const modelName = (id) => ((cu && cu.models.find((m) => m.id === id)) || {label: id}).label;
+    // Menú de modelos de Claude con lo que cuesta cada respuesta (según el promedio real, o uno típico)
+    const claudeSelect = (p) => `<input type="hidden" data-model value="${esc(p.model || p.defaultModel)}">
+      <div class="cl-models">${cu.models.map((m) => `<label class="cl-model${(p.model || p.defaultModel) === m.id ? " on" : ""}"><input type="radio" name="clModel" value="${m.id}"${(p.model || p.defaultModel) === m.id ? " checked" : ""}>
+        <span class="nm"><b>${esc(m.label.replace("Claude ", ""))}</b>${m.id === p.defaultModel ? ' <span class="badge good">recomendado</span>' : ""}<small>${esc(m.note)}</small></span>
+        <span class="pr"><b>~${usd(m.perReply)}</b><small>por respuesta · ${usd(m.per1000)} c/1000</small></span></label>`).join("")}</div>
+      <p class="hint" style="margin:8px 0 10px">${p.connected ? "Elegí el modelo y tocá Guardar y probar. " : ""}Precio ${cu.measured ? "según tu promedio real" : "estimado"} de ${cu.avgTokens.in.toLocaleString()} tokens leídos (${cu.avgTokens.cached.toLocaleString()} desde la caché, que cuesta 10 veces menos) y ${cu.avgTokens.out.toLocaleString()} escritos por respuesta.</p>`;
+    const usageCard = !cu ? "" : `
+        <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">📊</span>Consumo de Claude</h3><p class="sub">Lo que gastó la API de Anthropic, calculado con los tokens reales de cada respuesta. El audio (ElevenLabs) se paga aparte.</p>
+          <div class="mx-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">${[["Hoy", cu.today], ["Últimos 7 días", cu.week], ["Este mes", cu.month]].map(([l, t]) => `
+            <div class="mx-prov-i"><div class="eyebrow" style="margin-bottom:6px">${l}</div><b style="font-size:1.5rem">${usd(t.usd)}</b><div class="muted" style="font-size:.85rem">${t.calls.toLocaleString()} consultas${t.calls ? " · " + usd(t.usd / t.calls) + " c/u" : ""}</div></div>`).join("")}</div>
+          ${cu.month.calls ? `<div class="mx-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:14px">
+            <div><h4 class="eyebrow" style="margin:0 0 8px">Este mes por modelo</h4>${Object.entries(cu.month.byModel).sort((a, b) => b[1].usd - a[1].usd).map(([m, r]) => `<div class="mx-row" style="justify-content:space-between"><span>${esc(modelName(m))}</span><span class="mono">${usd(r.usd)} · ${r.calls}</span></div>`).join("")}</div>
+            <div><h4 class="eyebrow" style="margin:0 0 8px">Este mes por función</h4>${Object.entries(cu.month.byUse).sort((a, b) => b[1].usd - a[1].usd).map(([k, r]) => `<div class="mx-row" style="justify-content:space-between"><span>${esc(USE_LABEL[k] || k)}</span><span class="mono">${usd(r.usd)} · ${r.calls}</span></div>`).join("")}</div>
+          </div>
+          <h4 class="eyebrow" style="margin:16px 0 8px">Últimos días</h4>
+          <div style="display:flex;gap:6px;align-items:flex-end;height:90px">${(() => { const max = Math.max(...cu.daily.map((d) => d.usd), 0.0001); return cu.daily.map((d) => `<div title="${d.day}: ${usd(d.usd)} · ${d.calls} consultas" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px"><div style="width:100%;max-width:28px;height:${Math.max(3, Math.round(d.usd / max * 64))}px;border-radius:6px;background:linear-gradient(180deg,var(--orange,#ff6a1a),var(--yellow,#ffc93c))"></div><span class="muted" style="font-size:.68rem">${d.day.slice(8)}</span></div>`).join(""); })()}</div>`
+          : `<p class="muted" style="margin:14px 0 0">Todavía no hay consumo registrado. Se empieza a contar con la primera respuesta de Claude.</p>`}
+          <h4 class="eyebrow" style="margin:18px 0 8px">Resúmenes y memoria de cada charla</h4>
+          <p class="hint" style="margin:0 0 8px">Son tareas internas simples: con un modelo económico gastás mucho menos sin que se note en la atención.</p>
+          <div class="mx-row"><select class="input" id="cuBg" style="flex:1">${cu.models.map((m) => `<option value="${m.id}"${cu.bgModel === m.id ? " selected" : ""}>${esc(m.label)} · ~${usd(m.perReply)} por tarea</option>`).join("")}</select><button class="btn btn-ghost btn-sm" id="cuBgSave">Guardar</button></div>
+        </div>`;
     const USE_OPTS = (v) => `<option value="">Automático</option>` + s.providers.filter((p) => p.connected).map((p) => `<option value="${p.id}"${v === p.id ? " selected" : ""}>${esc(p.label)}</option>`).join("");
     body.innerHTML = `
       <div class="mx-grid">
@@ -1649,13 +1673,14 @@
           <div class="mx-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${s.providers.map((p) => `
             <div class="mx-prov-i ${p.connected ? "on" : ""}" data-pv="${p.id}"><div class="top"><b>${esc(p.label)}</b>${p.connected ? `<span class="badge good">•••• ${esc(p.last4)}</span>` : '<span class="badge">Sin clave</span>'}</div>
               <input class="input" data-key type="password" placeholder="${p.connected ? "Nueva clave (opcional)" : "Clave de la API"}" autocomplete="off" style="margin-bottom:8px">
-              <input class="input" data-model placeholder="Modelo (vacío = ${esc(p.defaultModel)})" value="${esc(p.model || "")}" style="margin-bottom:8px">
+              ${p.id === "anthropic" && cu ? claudeSelect(p) : `<input class="input" data-model placeholder="Modelo (vacío = ${esc(p.defaultModel)})" value="${esc(p.model || "")}" style="margin-bottom:8px">`}
               <div class="mx-row"><button class="btn btn-primary btn-sm" data-save>Guardar y probar</button>${p.connected ? '<button class="btn btn-danger btn-sm" data-del>Quitar</button>' : ""}</div></div>`).join("")}</div>
           <h4 class="eyebrow" style="margin:18px 0 10px">Qué motor usa cada función</h4>
           <div class="mx-row">${Object.entries(s.uses).map(([k, l]) => `<label class="field"><span>${esc(l)}</span><select class="input" data-use="${k}">${USE_OPTS(s.routing[k])}</select></label>`).join("")}</div>
           <div class="mx-row"><label class="check"><input type="checkbox" id="aiFb"${s.routing.fallback !== false ? " checked" : ""}> Si falla, probar con los otros motores</label><button class="btn btn-ghost btn-sm" id="aiRoute">Guardar</button></div>
           <p class="hint" style="margin:12px 0 0">Audios: ${s.transcribe ? '<span style="color:var(--good)">se transcriben solos</span> (Groq, OpenAI o Gemini).' : "para transcribirlos cargá una clave de Groq, OpenAI o Gemini."}</p>
         </div>
+        ${usageCard}
         <div class="card mx-card"><h3><span class="ic">🎙️</span>ElevenLabs (voz del clon)</h3><p class="sub">Opcional: para que tu clon te responda con notas de voz.</p>
           ${s.elevenlabs ? `<div class="mx-prov-i on"><div class="top"><b>Clave cargada</b><span class="mono muted">•••• ${esc(s.elevenlabs.last4)}</span></div><button class="btn btn-danger btn-sm" id="elDel">Quitar</button></div>`
             : `<div class="mx-row"><input class="input" id="elKey" type="password" placeholder="Clave de ElevenLabs" style="flex:1" autocomplete="off"><button class="btn btn-primary btn-sm" id="elSave">Guardar</button></div>`}
@@ -1680,6 +1705,11 @@
       const d = card.querySelector("[data-del]");
       if(d) d.onclick = async () => { try{ await del("/ai/key/" + id); reload(); }catch(err){ fail(err); } };
     });
+    body.querySelectorAll("input[name=clModel]").forEach((r) => r.onchange = () => {
+      const card = r.closest("[data-pv]"); card.querySelector("[data-model]").value = r.value;
+      card.querySelectorAll(".cl-model").forEach((l) => l.classList.toggle("on", l.contains(r)));
+    });
+    if($("cuBgSave")) $("cuBgSave").onclick = (e) => busy(e.currentTarget, async () => { try{ await put("/ai/claude", {bgModel: $("cuBg").value}); ok("Guardado", "Los resúmenes y la memoria usan " + modelName($("cuBg").value) + "."); }catch(err){ fail(err); } });
     $("aiRoute").onclick = (e) => busy(e.currentTarget, async () => {
       const data = {fallback: $("aiFb").checked};
       body.querySelectorAll("[data-use]").forEach((sel) => { data[sel.dataset.use] = sel.value || null; });

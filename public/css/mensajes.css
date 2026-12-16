@@ -334,3 +334,13 @@
 .app-row{display:flex;gap:8px;flex-wrap:wrap}
 .app-sec .btn{max-width:100%;white-space:normal;text-align:center;line-height:1.3;min-height:48px;height:auto;padding-top:10px;padding-bottom:10px}
 @media (max-width:640px){.app-sec .btn-primary{width:100%}}
+.mx-prov-i[data-pv=anthropic]{grid-column:1/-1}
+.cl-models{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:4px}
+.cl-model{position:relative;display:flex;flex-direction:column;gap:8px;padding:14px 14px 12px;border:1px solid rgba(255,255,255,.1);border-radius:16px;cursor:pointer;transition:border-color .2s,background .2s,transform .2s}
+.cl-model:hover{border-color:rgba(255,255,255,.22);transform:translateY(-1px)}
+.cl-model.on{border-color:var(--orange,#ff6a1a);background:rgba(255,106,26,.08)}
+.cl-model input{position:absolute;top:14px;right:14px;accent-color:var(--orange,#ff6a1a);margin:0}
+.cl-model .nm{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding-right:20px}
+.cl-model .nm small,.cl-model .pr small{display:block;width:100%;font-size:.76rem;opacity:.65;line-height:1.35}
+.cl-model .pr b{font-size:1.15rem}
+.cl-model .badge{font-size:.62rem;padding:2px 6px}

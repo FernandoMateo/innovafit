@@ -83,7 +83,7 @@ Puesta en marcha (todo desde **Mensajes → Conexión**, las claves quedan solo 
 
 1. Crear una cuenta de InnovaFit en [zernio.com](https://zernio.com), conectar allá el número de WhatsApp Business (y la cuenta de Instagram) y pegar la **API key**.
 2. Elegir el número y la cuenta: el webhook `https://campusinnovafit.tech/webhooks/zernio` se registra solo (firmado con HMAC).
-3. Cargar al menos una clave de IA (Claude, Gemini, OpenAI, xAI o Groq). Claude (console.anthropic.com → API Keys) usa claude-opus-5-5 con el SDK oficial, esfuerzo bajo para responder rápido y respaldo automático si declina un mensaje. Groq también transcribe audios.
+3. Cargar al menos una clave de IA (Claude, Gemini, OpenAI, xAI o Groq). Claude (console.anthropic.com → API Keys) usa claude-sonnet-5-5 por defecto (se cambia en Conexión, con el precio por respuesta de cada modelo), SDK oficial, esfuerzo bajo, caché de la parte fija de las instrucciones, Haiku 5.5 para resúmenes y memoria, y respaldo automático si declina un mensaje. El consumo real queda en Conexión → Consumo de Claude. Groq también transcribe audios.
 4. En **Avisos**, crear las plantillas en Meta y esperar la aprobación.
 5. Para el clon: crear un bot con @BotFather, pegar el token en **Mi clon** y vincular el chat con el link de un uso. Opcional: clave de ElevenLabs para notas de voz.
 
