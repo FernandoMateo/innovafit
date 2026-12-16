@@ -188,6 +188,21 @@
     </div>`;
   }
 
+  // Eliminar por completo: la charla (mensajes, tareas, memoria de la IA) y su lead.
+  async function purge(kind, id, name, hasLead){
+    const what = kind === "conv" ? (hasLead ? "la conversación y el lead" : "la conversación") : "el lead y sus conversaciones";
+    if(!(await K().confirmBox("Eliminar " + (name || "contacto"), "Se borra " + what + " con todo: mensajes, notas, tareas, ficha y lo que la IA recordaba. No se puede deshacer. En WhatsApp el chat sigue existiendo: si vuelve a escribir, entra como contacto nuevo.", "Eliminar todo"))) return false;
+    const url = (kind === "conv" ? "/conversations/" : "/leads/") + id + "/all";
+    try{ await del(url); }
+    catch(err){
+      if(err.status !== 409) return fail(err), false;
+      if(!(await K().confirmBox("Tiene un pago registrado", err.message.replace(" Confirmá de nuevo para borrarlo igual.", "") + " ¿Borrarlo igual?", "Borrar igual"))) return false;
+      try{ await del(url + "?force=1"); }catch(e2){ return fail(e2), false; }
+    }
+    ok("Eliminado", (name || "El contacto") + " se borró por completo.");
+    return true;
+  }
+
   function closeThread(){
     S.cur = null;
     $("mxInbox")?.classList.remove("has-conv", "side-open");
@@ -411,7 +426,8 @@
       </div>
       <div style="display:flex;gap:8px;margin-top:16px">
         <button class="btn ${c.status === "done" ? "btn-ghost" : "btn-ghost"} btn-sm" id="sdDone" style="flex:1">${c.status === "done" ? "Reabrir" : "✓ Marcar resuelta"}</button>
-      </div>`;
+      </div>
+      ${isAdmin() && tab === "ajustes" ? `<button class="btn btn-danger btn-sm" id="sdPurge" style="width:100%;margin-top:10px">🗑️ Eliminar ${c.lead ? "lead y conversación" : "conversación"}</button>` : ""}`;
     const save = (data) => patch("/conversations/" + c.id, data).then((r) => { S.cur = r; return r; }).catch(fail);
     const saveC = (data) => patch("/conversations/" + c.id + "/contact", data).then((r) => { S.cur = r; return r; }).catch(fail);
     $("sdTabs").onclick = (e) => { const b = e.target.closest("button[data-t]"); if(b){ S.sideTab = b.dataset.t; side.dataset.c = ""; paintSide(); } };
@@ -459,6 +475,7 @@
     $("sdTags").onclick = (e) => { const b = e.target.closest("[data-rm]"); if(b) save({tags: tags.filter((t) => t !== b.dataset.rm)}).then(() => { side.dataset.c = ""; paintSide(); }); };
     $("sdTag").onkeydown = (e) => { if(e.key === "Enter" && e.target.value.trim()){ e.preventDefault(); save({tags: [...tags, e.target.value.trim()]}).then(() => { side.dataset.c = ""; paintSide(); }); } };
     $("sdDone").onclick = () => save({status: c.status === "done" ? "open" : "done"}).then(() => { side.dataset.c = ""; paintSide(); paintHead(); });
+    if($("sdPurge")) $("sdPurge").onclick = async () => { if(await purge("conv", c.id, c.name || (c.phone ? "+" + c.phone : ""), !!c.lead)){ closeThread(); loadList(); } };
     paintLead(c);
     if(tab === "seguimiento") paintTasks(c);
     if(tab === "ajustes") paintLinks(c);
@@ -554,7 +571,7 @@
           const c = byLead.get(l.id);
           const lv = c && LEVEL[c.level];
           return `<article class="mx-card-l${focus === l.id ? " focus" : ""}" draggable="true" data-l="${l.id}"${c ? ` data-c="${c.id}"` : ""}>
-            <div class="t"><b>${esc(l.name)}</b>${lv ? `<span class="badge ${lv[1]}">${lv[0]}</span>` : ""}</div>
+            <div class="t"><b>${esc(l.name)}</b>${lv ? `<span class="badge ${lv[1]}">${lv[0]}</span>` : ""}${isAdmin() ? `<button class="mx-del" data-purge title="Eliminar lead y conversación" aria-label="Eliminar">🗑</button>` : ""}</div>
             <small>${esc(l.programTitle || "Sin certificación")}</small>
             ${c && c.summary ? `<p>${esc(c.summary.slice(0, 140))}${c.summary.length > 140 ? "…" : ""}</p>` : ""}
             <div class="f"><span>${l.source === "whatsapp" ? "✆ WhatsApp" : l.source === "instagram" ? "◎ Instagram" : "🌐 Landing"}</span>${tasksBy.get(l.id) ? `<span>📋 ${tasksBy.get(l.id)}</span>` : ""}${c && c.next_followup ? dueLabel(c.next_followup) : ""}${c && c.unread ? `<span class="n">${c.unread}</span>` : ""}</div>
@@ -581,8 +598,14 @@
       try{ await pb.collection("promo_leads").update(id, {status: st}); ok("Movido a " + PIPE.find((p) => p[0] === st)[1]); renderPipeline(body); }
       catch(err){ fail(err); renderPipeline(body); }
     });
-    board.addEventListener("click", (e) => {
+    board.addEventListener("click", async (e) => {
       const card = e.target.closest("[data-l]"); if(!card) return;
+      if(e.target.closest("[data-purge]")){
+        e.stopPropagation();
+        const name = card.querySelector(".t b")?.textContent || "";
+        if(await purge("lead", card.dataset.l, name)) renderPipeline(body);
+        return;
+      }
       location.hash = card.dataset.c ? "#/mensajes/bandeja?c=" + card.dataset.c : "#/inscripciones/" + card.dataset.l;
     });
     if(focus) board.querySelector(".mx-card-l.focus")?.scrollIntoView({block: "center", inline: "center"});
