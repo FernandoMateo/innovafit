@@ -659,8 +659,9 @@
           <label class="field"><span>Mensaje al derivar</span><input class="input" data-k="handoffMessage" value="${esc(c.handoffMessage)}"></label>
         </div>
         <div class="card mx-card"><h3><span class="ic">💼</span>Para el equipo de ventas</h3><p class="sub">Si la charla empieza con una de estas frases (por ejemplo, el mensaje de un anuncio), la IA no la atiende: queda para el equipo, con la etiqueta “ventas” y un aviso.</p>
-          <label class="field"><span>Frases (una por línea)</span><textarea class="input" data-k="teamPhrases" data-lines rows="3" placeholder="quiero más información de la certificación de ISSA CPT">${esc(lines(c.teamPhrases))}</textarea></label>
-          <p class="hint" style="margin:0">No importan mayúsculas, acentos ni signos. Solo cuenta el primer mensaje de la charla.</p>
+          <label class="field"><span>Las deja al equipo (una por línea)</span><textarea class="input" data-k="teamPhrases" data-lines rows="2" placeholder="quiero más información">${esc(lines(c.teamPhrases))}</textarea></label>
+          <label class="field"><span>Excepciones: estas sí las atiende la IA</span><textarea class="input" data-k="aiPhrases" data-lines rows="2" placeholder="quiero más información de la certificación de ISSA CPT">${esc(lines(c.aiPhrases))}</textarea></label>
+          <p class="hint" style="margin:0">No importan mayúsculas, acentos ni signos, y cuenta si la frase está dentro del mensaje. Solo se mira el primer mensaje de la charla. Las excepciones ganan: sirven cuando una frase de la IA contiene a una del equipo.</p>
         </div>
         <div class="card mx-card"><h3><span class="ic">⚡</span>Qué puede hacer</h3>
           <div class="mx-opt"><div><b>Acciones</b><small>Llenar la ficha del cliente mientras charla, anotar el interés, etiquetar, avisar al equipo y derivar. El lead lo creás vos con el botón Crear lead.</small></div>${sw("agTools", c.tools, 1)}</div>
