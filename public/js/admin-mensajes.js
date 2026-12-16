@@ -658,6 +658,10 @@
           <label class="field"><span>Palabras (una por línea)</span><textarea class="input" data-k="handoff" data-list rows="3">${esc(lines(c.handoff))}</textarea></label>
           <label class="field"><span>Mensaje al derivar</span><input class="input" data-k="handoffMessage" value="${esc(c.handoffMessage)}"></label>
         </div>
+        <div class="card mx-card"><h3><span class="ic">💼</span>Para el equipo de ventas</h3><p class="sub">Si la charla empieza con una de estas frases (por ejemplo, el mensaje de un anuncio), la IA no la atiende: queda para el equipo, con la etiqueta “ventas” y un aviso.</p>
+          <label class="field"><span>Frases (una por línea)</span><textarea class="input" data-k="teamPhrases" data-lines rows="3" placeholder="quiero más información de la certificación de ISSA CPT">${esc(lines(c.teamPhrases))}</textarea></label>
+          <p class="hint" style="margin:0">No importan mayúsculas, acentos ni signos. Solo cuenta el primer mensaje de la charla.</p>
+        </div>
         <div class="card mx-card"><h3><span class="ic">⚡</span>Qué puede hacer</h3>
           <div class="mx-opt"><div><b>Acciones</b><small>Llenar la ficha del cliente mientras charla, anotar el interés, etiquetar, avisar al equipo y derivar. El lead lo creás vos con el botón Crear lead.</small></div>${sw("agTools", c.tools, 1)}</div>
           <div class="mx-opt"><div><b>Avisos al equipo</b><small>Campana del panel y notificación al celular (ntfy) por cada mensaje nuevo.</small></div>${sw("agNotify", c.notify, 1)}</div>
@@ -692,6 +696,7 @@
       el.addEventListener("input", () => {
         let v = el.value;
         if(el.hasAttribute("data-list")) v = v.split(/\n|,/).map((s) => s.trim()).filter(Boolean);
+      if(el.hasAttribute("data-lines")) v = v.split(/\n/).map((s) => s.trim()).filter(Boolean);
         else if(el.type === "number") v = +v;
         setK(el.dataset.k, v); dirty();
         if(el.dataset.k === "audience"){ $("agListF").hidden = v !== "list"; $("agNewHint").hidden = v !== "new"; }
