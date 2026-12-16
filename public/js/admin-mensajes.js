@@ -638,7 +638,8 @@
           <label class="field"><span>Reglas del equipo</span><textarea class="input" data-k="instructions" rows="4" placeholder="Ej: nunca ofrezcas descuentos extra. Si preguntan por factura, derivá a un asesor.">${esc(c.instructions)}</textarea></label>
         </div>
         <div class="card mx-card"><h3><span class="ic">👥</span>A quién le responde</h3><p class="sub">En cada charla también podés forzarlo (Siempre / Nunca) desde la bandeja.</p>
-          <label class="field"><span>Responde a</span><select class="input" data-k="audience">${[["all", "Todos"], ["leads", "Solo contactos nuevos (no alumnos)"], ["students", "Solo alumnos"], ["list", "Solo los números de la lista"], ["manual", "Solo donde lo active a mano"]].map(([v, l]) => `<option value="${v}"${c.audience === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field"><span>Responde a</span><select class="input" data-k="audience">${[["all", "Todos"], ["new", "Solo contactos nuevos (desde que lo active)"], ["leads", "Solo contactos nuevos (no alumnos)"], ["students", "Solo alumnos"], ["list", "Solo los números de la lista"], ["manual", "Solo donde lo active a mano"]].map(([v, l]) => `<option value="${v}"${c.audience === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <p class="hint" id="agNewHint" style="margin:-4px 0 12px" ${c.audience === "new" ? "" : "hidden"}>${c.audience === "new" && c.newSince ? `Atiende solo a quienes escriben por primera vez desde el <b>${K().fmtDateTime(c.newSince)}</b>.` : "Al guardar, empieza a contar desde ese momento."} Las charlas que ya existían no las toca (tampoco les hace seguimiento); si querés que atienda una en particular, poné la IA en “Siempre” dentro de esa charla.</p>
           <label class="field" ${c.audience === "list" ? "" : "hidden"} id="agListF"><span>Lista (un número por línea)</span><textarea class="input" data-k="list" data-list rows="3">${esc(lines(c.list))}</textarea></label>
           <label class="field"><span>Nunca responderle a (un número por línea)</span><textarea class="input" data-k="exclude" data-list rows="2">${esc(lines(c.exclude))}</textarea></label>
           <div class="mx-opt"><div><b>Directos de Instagram</b><small>También responde por Instagram.</small></div>${sw("agIg", c.instagram, 1)}</div>
@@ -693,7 +694,7 @@
         if(el.hasAttribute("data-list")) v = v.split(/\n|,/).map((s) => s.trim()).filter(Boolean);
         else if(el.type === "number") v = +v;
         setK(el.dataset.k, v); dirty();
-        if(el.dataset.k === "audience") $("agListF").hidden = v !== "list";
+        if(el.dataset.k === "audience"){ $("agListF").hidden = v !== "list"; $("agNewHint").hidden = v !== "new"; }
         if(el.dataset.k === "schedule.mode") $("agHours").hidden = v === "always";
       });
     });
