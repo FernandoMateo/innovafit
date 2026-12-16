@@ -745,7 +745,7 @@
           <details><summary class="muted">Lo que dice</summary>${esc(r.reply)}</details>${meta}</div>`);
         if(r.audio){ stopVoice(); player = scr.lastElementChild.querySelector("audio"); player.play().catch(() => {}); }
         if(r.alsoText) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(r.alsoText)}</div>`);
-      }else scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(r.reply)}${meta}</div>`);
+      }else (r.parts && r.parts.length ? r.parts : [r.reply]).forEach((p, i, all) => scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(p)}${i === all.length - 1 ? meta : i === 0 && all.length > 1 ? `<span class="meta">${all.length} mensajes · 5 s entre cada uno</span>` : ""}</div>`));
       history.push({role: "assistant", content: r.reply});
     };
     const ask = (text, heardAudio) => busy($("agGo"), async () => {
