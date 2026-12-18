@@ -367,3 +367,8 @@
 .ag-sum-l li.i b{color:#8cc4ff}
 .ag-tabs button{font-size:13px;padding:8px 14px}
 @media (max-width:600px){.ag-tabs{margin:14px 0 10px;padding:5px}.ag-tabs button{font-size:12.5px;padding:7px 11px}}
+
+/* Agente IA · Recorrido: dos columnas (bienvenidas y audios del programa) */
+.ag-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ag-two .field textarea{min-height:180px}
+@media (max-width:760px){.ag-two{grid-template-columns:1fr}}

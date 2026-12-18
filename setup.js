@@ -671,6 +671,8 @@ async function setupMessaging(usersId, leadsId) {
       { name: "nudged_at", type: "date" },
       { name: "ai_note", type: "text", max: 400 }, // por qué la IA respondió o no la última vez
       { name: "ai_note_at", type: "date" },
+      // En qué etapa del recorrido va la charla: bienvenida enviada, audios del programa y PDF
+      { name: "journey", type: "json", maxSize: 5000 },
       ...created(),
     ],
     indexes: [
@@ -848,6 +850,21 @@ async function setupMessaging(usersId, leadsId) {
       { name: "sends", type: "number" },
       ...created(),
     ],
+  });
+  // Material que manda el agente: el PDF oficial del programa y los audios ya generados de la
+  // explicación (se guardan para no volver a generarlos en cada charla). WhatsApp los baja por URL.
+  await upsertCollection({
+    name: "wa_assets", type: "base",
+    listRule: TEAM, viewRule: TEAM, createRule: null, updateRule: null, deleteRule: null,
+    fields: [
+      { name: "key", type: "text", required: true, max: 60 },
+      { name: "name", type: "text", max: 200 },
+      { name: "file", type: "file", maxSelect: 1, maxSize: 30 * 1024 * 1024, mimeTypes: ["application/pdf", "audio/ogg", "audio/mpeg", "audio/opus", "application/ogg"] },
+      { name: "hash", type: "text", max: 80 },
+      { name: "meta", type: "json", maxSize: 5000 },
+      ...created(),
+    ],
+    indexes: ["CREATE UNIQUE INDEX idx_wa_assets_key ON wa_assets (key)"],
   });
   // Tareas de seguimiento de cada conversación (sugeridas por la IA o creadas por el equipo)
   await upsertCollection({
