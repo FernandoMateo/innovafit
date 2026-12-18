@@ -638,8 +638,12 @@
         <p>Contesta los WhatsApp${c.instagram ? " y los directos de Instagram" : ""} con el catálogo, los precios y las promociones vigentes de InnovaFit. Si alguien pide un asesor, te avisa y se corre.</p></div>
         ${sw("agOn", c.enabled)}
       </div>
-      <div class="mx-grid">
-        <div class="card mx-card mx-train" style="grid-column:1/-1"><h3><span class="ic">🎓</span>Enseñale con audios</h3>
+      <nav class="mx-filters ag-tabs" id="agTabs"><button type="button" data-t="reglas">📋 Reglas</button><button type="button" data-t="estilo">💬 Cómo habla</button><button type="button" data-t="saber">🧠 Qué sabe</button><button type="button" data-t="probar">🧪 Probar</button></nav>
+      <div class="mx-grid" id="agGrid">
+        <div class="card mx-card ag-sum" data-pane="reglas" style="order:0;grid-column:1/-1"><h3><span class="ic">✅</span>Así está funcionando ahora</h3><p class="sub">Resumen de lo que tenés configurado abajo. Se actualiza mientras cambiás algo (acordate de guardar).</p><ul class="ag-sum-l" id="agSum"></ul></div>
+        <p class="ag-intro" data-pane="estilo" style="order:0;grid-column:1/-1">Su nombre, su tono, la voz de los audios y lo que puede hacer en el sistema.</p>
+        <p class="ag-intro" data-pane="saber" style="order:0;grid-column:1/-1">Todo lo que el agente usa para responder: datos de InnovaFit, tus lecciones en audio, documentos y testimonios.</p>
+        <div class="card mx-card mx-train" data-pane="saber" style="order:2;grid-column:1/-1"><h3><span class="ic">🎓</span>Enseñale con audios</h3>
           <p class="sub">Explicale como a un asesor nuevo: cómo presentar cada certificación, qué responder cuando dicen que está caro, cómo cerrar una inscripción, qué no prometer. Cada audio se transcribe y se convierte en una lección que el agente cumple con todos los contactos.</p>
           ${teachCard("agent")}
           <div class="mx-row" style="margin-top:14px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" id="agExport">⬇️ Descargar todo lo que sabe (.txt)</button><small class="muted">Configuración, lecciones y documentos en un archivo de texto, para tener copia de seguridad.</small></div>
@@ -647,11 +651,11 @@
           <div id="agDocs" class="mx-list-mini"></div>
           <div class="mx-rec" style="margin-top:8px"><label class="btn btn-ghost btn-sm" style="cursor:pointer">📄 Subir PDF o Word<input type="file" id="agDocFile" accept=".pdf,.docx,.txt,.md" hidden multiple></label><span class="muted" id="agDocState" style="font-size:13px"></span></div>
         </div>
-        <div class="card mx-card mx-quiz" style="grid-column:1/-1"><h3><span class="ic">🎲</span>Entrevista: el agente te pregunta</h3>
+        <div class="card mx-card mx-quiz" data-pane="saber" style="order:3;grid-column:1/-1"><h3><span class="ic">🎲</span>Entrevista: el agente te pregunta</h3>
           <p class="sub">La IA inventa al azar preguntas de clientes que el agente quizás no sabe responder bien (precios, objeciones, requisitos, casos raros) y te muestra qué contestaría hoy. Si está bien, lo aprobás; si no, le explicás con un audio o escribiendo cómo responder. Cada respuesta queda como lección.</p>
           <div id="qzBox"><button class="btn btn-primary" id="qzGo">🎲 Hacerme una pregunta</button></div>
         </div>
-        <div class="card mx-card"><h3><span class="ic">🗣️</span>Voz</h3><p class="sub">Notas de voz de WhatsApp con una voz femenina mexicana natural. Necesita la clave de ElevenLabs (o de OpenAI) en Conexión.</p>
+        <div class="card mx-card" data-pane="estilo" style="order:2"><h3><span class="ic">🗣️</span>Voz y audios</h3><p class="sub">Notas de voz de WhatsApp con una voz femenina mexicana natural. Necesita la clave de ElevenLabs (o de OpenAI) en Conexión.</p>
           <label class="field"><span>Responder con audio</span><select class="input" data-k="voice.mode">${[["off", "Nunca (solo texto)"], ["mirror", "Cuando el contacto manda un audio"], ["always", "Siempre"]].map(([v, l]) => `<option value="${v}"${c.voice.mode === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
           <div class="mx-voice-now"><span class="muted" style="font-size:12.5px">Voz elegida</span><b id="agVoiceName">${esc(c.voice.voiceName || (voices.find((v) => v.id === c.voice.voiceId) || {name: c.voice.voiceId}).name.split(" · ")[0])}</b></div>
           <label class="field"><span>Personalidad de la voz</span><select class="input" data-k="voice.mood">${[["alegre", "😄 Alegre, motivadora y con humor"], ["calida", "🤗 Cálida y tranquila"], ["neutral", "🙂 Profesional y serena"]].map(([v, l]) => `<option value="${v}"${(c.voice.mood || "alegre") === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -661,23 +665,23 @@
           <div class="mx-row" style="flex-wrap:wrap"><button class="btn btn-primary btn-sm" id="agVoices">🎧 Explorar biblioteca (mexicanas)</button><button class="btn btn-ghost btn-sm" id="agHear">▶️ Probar con una frase</button></div>
           <p class="hint" style="margin:8px 0 0">Si la respuesta tiene un link, además del audio manda el texto para que puedan tocarlo.</p>
         </div>
-        <div class="card mx-card"><h3><span class="ic">💬</span>Cómo habla</h3><p class="sub">Su nombre y su tono con los contactos.</p>
+        <div class="card mx-card" data-pane="estilo" style="order:1"><h3><span class="ic">💬</span>Cómo habla</h3><p class="sub">Su nombre y su tono con los contactos.</p>
           <label class="field"><span>Se presenta como</span><input class="input" data-k="name" value="${esc(c.name)}"></label>
           <div class="mx-row"><label class="field"><span>Tono</span><select class="input" data-k="tone">${[["alegre", "Alegre y motivador (con humor)"], ["cercano", "Cercano"], ["profesional", "Profesional"], ["formal", "Formal (usted)"], ["motivador", "Motivador"]].map(([v, l]) => `<option value="${v}"${c.tone === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
           <label class="field"><span>Idioma</span><select class="input" data-k="language">${[["auto", "El del contacto"], ["es", "Español"], ["en", "Inglés"], ["pt", "Portugués"]].map(([v, l]) => `<option value="${v}"${c.language === v ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
         </div>
-        <div class="card mx-card"><h3><span class="ic">📚</span>Qué sabe</h3><p class="sub">Ya conoce las certificaciones publicadas con su precio, las promociones activas con su FAQ y la ficha de cada contacto (si es alumno, lead o hizo la evaluación). Sumale lo que no está en el sistema.</p>
+        <div class="card mx-card" data-pane="saber" style="order:1"><h3><span class="ic">📚</span>Qué sabe</h3><p class="sub">Ya conoce las certificaciones publicadas con su precio, las promociones activas con su FAQ y la ficha de cada contacto (si es alumno, lead o hizo la evaluación). Sumale lo que no está en el sistema.</p>
           <label class="field"><span>Sobre InnovaFit</span><textarea class="input" data-k="about" rows="4" placeholder="Horarios de atención, formas de pago, financiación, links útiles…">${esc(c.about)}</textarea></label>
           <label class="field"><span>Reglas del equipo</span><textarea class="input" data-k="instructions" rows="4" placeholder="Ej: nunca ofrezcas descuentos extra. Si preguntan por factura, derivá a un asesor.">${esc(c.instructions)}</textarea></label>
         </div>
-        <div class="card mx-card"><h3><span class="ic">👥</span>A quién le responde</h3><p class="sub">En cada charla también podés forzarlo (Siempre / Nunca) desde la bandeja.</p>
+        <div class="card mx-card" data-pane="reglas" style="order:1"><h3><span class="ic">👥</span>¿A quién le responde?</h3><p class="sub">En cada charla también podés forzarlo (Siempre / Nunca) desde la bandeja.</p>
           <label class="field"><span>Responde a</span><select class="input" data-k="audience">${[["all", "Todos"], ["new", "Solo contactos nuevos (desde que lo active)"], ["leads", "Solo contactos nuevos (no alumnos)"], ["students", "Solo alumnos"], ["list", "Solo los números de la lista"], ["manual", "Solo donde lo active a mano"]].map(([v, l]) => `<option value="${v}"${c.audience === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
           <p class="hint" id="agNewHint" style="margin:-4px 0 12px" ${c.audience === "new" ? "" : "hidden"}>${c.audience === "new" && c.newSince ? `Atiende solo a quienes escriben por primera vez desde el <b>${K().fmtDateTime(c.newSince)}</b>.` : "Al guardar, empieza a contar desde ese momento."} Las charlas que ya existían no las toca (tampoco les hace seguimiento); si querés que atienda una en particular, poné la IA en “Siempre” dentro de esa charla.</p>
           <label class="field" ${c.audience === "list" ? "" : "hidden"} id="agListF"><span>Lista (un número por línea)</span><textarea class="input" data-k="list" data-list rows="3">${esc(lines(c.list))}</textarea></label>
           <label class="field"><span>Nunca responderle a (un número por línea)</span><textarea class="input" data-k="exclude" data-list rows="2">${esc(lines(c.exclude))}</textarea></label>
           <div class="mx-opt"><div><b>Directos de Instagram</b><small>También responde por Instagram.</small></div>${sw("agIg", c.instagram, 1)}</div>
         </div>
-        <div class="card mx-card"><h3><span class="ic">🕘</span>Cuándo</h3><p class="sub">Hora de México (centro).</p>
+        <div class="card mx-card" data-pane="reglas" style="order:3"><h3><span class="ic">🕘</span>¿Cuándo responde?</h3><p class="sub">Hora de México (centro).</p>
           <label class="field"><span>Horario</span><select class="input" data-k="schedule.mode">${[["always", "Siempre"], ["outside", "Solo fuera del horario de atención"], ["inside", "Solo dentro del horario"]].map(([v, l]) => `<option value="${v}"${c.schedule.mode === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
           <div id="agHours" ${c.schedule.mode === "always" ? "hidden" : ""}>
             <div class="mx-row"><label class="field"><span>De</span><input class="input" type="time" data-k="schedule.from" value="${esc(c.schedule.from)}"></label><label class="field"><span>A</span><input class="input" type="time" data-k="schedule.to" value="${esc(c.schedule.to)}"></label></div>
@@ -687,26 +691,26 @@
           <label class="field"><span>Máx. respuestas por charla al día</span><input class="input" type="number" min="1" max="200" data-k="maxPerDay" value="${c.maxPerDay}"></label></div>
           <p class="hint" style="margin:0">Si alguien del equipo contesta durante la espera, el agente no responde.</p>
         </div>
-        <div class="card mx-card"><h3><span class="ic">🙋</span>Pasar a un asesor</h3><p class="sub">Si el mensaje tiene una de estas palabras, deja de responder y avisa al equipo.</p>
+        <div class="card mx-card" data-pane="reglas" style="order:4"><h3><span class="ic">🙋</span>¿Cuándo pasa a un asesor?</h3><p class="sub">Si el mensaje tiene una de estas palabras, deja de responder y avisa al equipo.</p>
           <label class="field"><span>Palabras (una por línea)</span><textarea class="input" data-k="handoff" data-list rows="3">${esc(lines(c.handoff))}</textarea></label>
           <label class="field"><span>Mensaje al derivar</span><input class="input" data-k="handoffMessage" value="${esc(c.handoffMessage)}"></label>
         </div>
-        <div class="card mx-card"><h3><span class="ic">💼</span>Para el equipo de ventas</h3><p class="sub">Si la charla empieza con una de estas frases (por ejemplo, el mensaje de un anuncio), la IA no la atiende: queda para el equipo, con la etiqueta “ventas” y un aviso.</p>
+        <div class="card mx-card" data-pane="reglas" style="order:2"><h3><span class="ic">💼</span>Frases de anuncios</h3><p class="sub">Si la charla empieza con una de estas frases (por ejemplo, el mensaje de un anuncio), la IA no la atiende: queda para el equipo, con la etiqueta “ventas” y un aviso.</p>
           <label class="field"><span>Las deja al equipo (una por línea)</span><textarea class="input" data-k="teamPhrases" data-lines rows="2" placeholder="quiero más información">${esc(lines(c.teamPhrases))}</textarea></label>
           <label class="field"><span>Frases que atiende la IA (una por línea)</span><textarea class="input" data-k="aiPhrases" data-lines rows="2" placeholder="quiero más información de la certificación de ISSA CPT">${esc(lines(c.aiPhrases))}</textarea></label>
           <div class="mx-opt"><div><b>La IA solo atiende estas frases</b><small>Si está activo, la IA responde únicamente las charlas cuyo primer mensaje tiene una de las frases de arriba; las demás quedan para el equipo. Si está apagado, esas frases solo ganan sobre las del equipo.</small></div>${sw("agAiOnly", c.aiOnly, 1)}</div>
           <p class="hint" style="margin:0">No importan mayúsculas, acentos, signos ni emojis, y cuenta si la frase está dentro del mensaje. Solo se mira el primer mensaje de la charla. En una charla puesta en “Siempre” la IA responde igual.</p>
         </div>
-        <div class="card mx-card"><h3><span class="ic">⚡</span>Qué puede hacer</h3>
+        <div class="card mx-card" data-pane="estilo" style="order:3"><h3><span class="ic">⚡</span>Qué puede hacer</h3>
           <div class="mx-opt"><div><b>Acciones</b><small>Llenar la ficha del cliente mientras charla, anotar el interés, etiquetar, avisar al equipo y derivar. El lead lo creás vos con el botón Crear lead.</small></div>${sw("agTools", c.tools, 1)}</div>
           <div class="mx-opt"><div><b>Avisos al equipo</b><small>Campana del panel y notificación al celular (ntfy) por cada mensaje nuevo.</small></div>${sw("agNotify", c.notify, 1)}</div>
         </div>
-        <div class="card mx-card"><h3><span class="ic">🔁</span>Seguimiento a los que se enfrían</h3><p class="sub">Si un contacto deja de responder, el agente le escribe una sola vez con algo útil (la duda que quedó, un dato o un testimonio) y una pregunta fácil, antes de que WhatsApp cierre la ventana de 24 h. Solo de 9 a 21 h, nunca a alumnos ni a charlas que sigue una persona.</p>
+        <div class="card mx-card" data-pane="reglas" style="order:5"><h3><span class="ic">🔁</span>Seguimiento a los que se enfrían</h3><p class="sub">Si un contacto deja de responder, el agente le escribe una sola vez con algo útil (la duda que quedó, un dato o un testimonio) y una pregunta fácil, antes de que WhatsApp cierre la ventana de 24 h. Solo de 9 a 21 h, nunca a alumnos ni a charlas que sigue una persona.</p>
           <div class="mx-opt"><div><b>Seguimiento automático</b><small>Respeta a quién le responde el agente y si está encendido.</small></div>${sw("agNudge", c.nudge.enabled, 1)}</div>
           <label class="field"><span>Escribirle después de (horas sin respuesta)</span><input class="input" type="number" min="2" max="22" data-k="nudge.afterHours" value="${esc(c.nudge.afterHours)}"></label>
           <div class="mx-opt"><div><b>Puede usar testimonios</b><small>Si hay uno que encaje con su caso, lo manda.</small></div>${sw("agNudgeProofs", c.nudge.proofs, 1)}</div>
         </div>
-        <div class="card mx-card" style="grid-column:1/-1"><h3><span class="ic">🌟</span>Testimonios de egresados</h3><p class="sub">Audios, videos, fotos o frases de alumnos que ya se formaron. El agente manda el que más se parece a cada contacto cuando duda si funciona, si sirve sin experiencia, si consigue trabajo o si vale el precio. Contale a quién le sirve cada uno.</p>
+        <div class="card mx-card" data-pane="saber" style="order:4;grid-column:1/-1"><h3><span class="ic">🌟</span>Testimonios de egresados</h3><p class="sub">Audios, videos, fotos o frases de alumnos que ya se formaron. El agente manda el que más se parece a cada contacto cuando duda si funciona, si sirve sin experiencia, si consigue trabajo o si vale el precio. Contale a quién le sirve cada uno.</p>
           <div id="pfList" class="mx-proofs"><span class="muted">Cargando…</span></div>
           ${isAdmin() ? `<details class="mx-pfadd"><summary class="btn btn-ghost btn-sm">+ Agregar testimonio</summary>
             <div class="mx-pfform">
@@ -718,13 +722,40 @@
               <button class="btn btn-primary btn-sm" id="pfSave">Guardar testimonio</button>
             </div></details>` : ""}
         </div>
-        <div class="card mx-card"><h3><span class="ic">🧪</span>Probalo</h3><p class="sub">Escribí o mandá un audio como si fueras un contacto. No se manda ni se guarda nada; usa los cambios sin guardar. Así le llegarían las respuestas al cliente.</p>
+        <div class="card mx-card" data-pane="probar" style="order:1;grid-column:1/-1"><h3><span class="ic">🧪</span>Probalo como si fueras un cliente</h3><p class="sub">Escribí o mandá un audio como si fueras un contacto. No se manda ni se guarda nada; usa los cambios sin guardar. Así le llegarían las respuestas al cliente.</p>
           <div class="mx-phone"><div class="scr" id="agScr"><div class="mx-empty" style="padding:20px">Ej: “Hola, ¿cuánto cuesta la certificación de entrenador personal?” o tocá 🎙️ y preguntalo con tu voz.</div></div></div>
           <div class="mx-row mx-clin" style="margin-top:10px"><button class="btn btn-ghost btn-sm mx-mic" id="agMic" title="Tocá para grabar y otra vez para mandar">🎙️</button><input class="input" id="agTry" placeholder="Mensaje de prueba" style="flex:1"><button class="btn btn-primary btn-sm" id="agGo">Probar</button></div>
         </div>
       </div>
       <div class="mx-savebar" id="agBar"><span>Tenés cambios sin guardar.</span><button class="btn btn-primary btn-sm" id="agSave">Guardar</button></div>`;
 
+    const AG_AUD = {all: "Todos los contactos", new: "Solo contactos nuevos", leads: "Contactos que no son alumnos", students: "Solo alumnos", list: "Solo los números de tu lista", manual: "Solo las charlas donde la actives a mano"};
+    const agTab = (t) => {
+      S.agTab = t;
+      $("agTabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+      $("agGrid").querySelectorAll("[data-pane]").forEach((el) => el.classList.toggle("ag-off", el.dataset.pane !== t));
+    };
+    $("agTabs").onclick = (e) => { const b = e.target.closest("button[data-t]"); if(b){ agTab(b.dataset.t); $("agTabs").scrollIntoView({block: "nearest", behavior: "smooth"}); } };
+    agTab(S.agTab || "reglas");
+    const agSum = () => {
+      const row = (ok, t, d) => `<li class="${ok === "i" ? "i" : ok ? "y" : "n"}"><b>${ok === "i" ? "→" : ok ? "✓" : "✕"} ${t}</b>${d ? `<span>${d}</span>` : ""}</li>`;
+      const q = (a) => (a || []).slice(0, 4).map((x) => "“" + esc(x) + "”").join(", ") + ((a || []).length > 4 ? "…" : "");
+      const sc = c.schedule || {};
+      const when = sc.mode === "always" ? "Las 24 h, todos los días" : (sc.mode === "inside" ? "Solo dentro de " : "Solo fuera de ") + esc(sc.from) + " a " + esc(sc.to) + " (" + (sc.days || []).map((d) => DAYS[d]).join(" ") + ")";
+      $("agSum").innerHTML = [
+        row(c.enabled, c.enabled ? "El agente está encendido" : "El agente está apagado", c.enabled ? "" : "No responde a nadie, salvo en las charlas puestas en “Siempre”."),
+        row(true, "Responde a: " + (AG_AUD[c.audience] || c.audience), c.audience === "new" && c.newSince ? "Que escribieron por primera vez desde el " + K().fmtDateTime(c.newSince) + "." : ""),
+        c.aiOnly ? row(true, "Solo si el primer mensaje dice", q(c.aiPhrases) || "⚠️ No cargaste ninguna frase: así no responde a nadie.") : "",
+        (c.teamPhrases || []).length ? row("i", "Deja al equipo las que empiezan con", q(c.teamPhrases)) : "",
+        row(true, "Cuándo", when + " · espera " + (+c.delay || 0) + " s antes de contestar"),
+        row("i", "Pasa a un asesor y se apaga en esa charla si escriben", q(c.handoff) || "⚠️ No hay palabras cargadas."),
+        row(c.nudge && c.nudge.enabled, "Seguimiento", c.nudge && c.nudge.enabled ? "Escribe una vez a quien deja de responder " + c.nudge.afterHours + " h." : "Apagado."),
+        row(c.voice && c.voice.mode !== "off", "Audios", ({off: "Responde solo con texto.", mirror: "Responde con audio cuando el contacto manda un audio.", always: "Responde siempre con nota de voz."})[c.voice && c.voice.mode] || ""),
+        row(c.instagram, "Instagram", c.instagram ? "También responde los directos." : "No responde en Instagram."),
+      ].join("");
+    };
+    agSum();
+    ["input", "change", "click"].forEach((ev) => body.addEventListener(ev, () => setTimeout(agSum, 0)));
     const dirty = () => $("agBar").classList.add("show");
     const setK = (k, v) => { const p = k.split("."); let o = c; while(p.length > 1) o = o[p.shift()]; o[p[0]] = v; };
     body.querySelectorAll("[data-k]").forEach((el) => {

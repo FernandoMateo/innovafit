@@ -350,3 +350,20 @@
 @media (hover:none){.mx-card-l .t .mx-del{opacity:.6}}
 .mx-ainote{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:12.5px;line-height:1.45}
 .mx-ainote small{display:block;opacity:.55;margin-top:3px;font-size:11px}
+
+/* Agente IA: secciones con pestañas y resumen */
+.ag-tabs{position:sticky;top:0;z-index:5;margin:18px 0 14px;padding:6px;border-radius:16px;background:rgba(14,14,18,.86);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.08);overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+.ag-tabs::-webkit-scrollbar{display:none}
+.ag-tabs button{flex:1 0 auto;white-space:nowrap;font-weight:600}
+.mx-grid > .ag-off{display:none !important}
+.ag-intro{margin:0 0 2px;color:var(--muted,#9a9aa5);font-size:13.5px}
+.ag-sum{border-color:rgba(120,220,150,.28)}
+.ag-sum-l{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
+.ag-sum-l li{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);font-size:13px;line-height:1.4}
+.ag-sum-l li b{display:block;font-size:13.5px;margin-bottom:2px}
+.ag-sum-l li.y b{color:#7fe0a0}
+.ag-sum-l li.n b{color:#ffb38a}
+.ag-sum-l li span{color:var(--muted,#9a9aa5)}
+.ag-sum-l li.i b{color:#8cc4ff}
+.ag-tabs button{font-size:13px;padding:8px 14px}
+@media (max-width:600px){.ag-tabs{margin:14px 0 10px;padding:5px}.ag-tabs button{font-size:12.5px;padding:7px 11px}}
