@@ -729,7 +729,7 @@
               <button class="btn btn-primary btn-sm" id="pfSave">Guardar testimonio</button>
             </div></details>` : ""}
         </div>
-        <p class="ag-intro" data-pane="recorrido" style="order:0;grid-column:1/-1">El orden aprobado para atender a cada prospecto: <b>1</b> bienvenida de Giselle → <b>2</b> entender qué necesita (sin interrogatorio) → <b>3</b> audio de los módulos 1 al 5 y audio de los módulos 6 al 10 → <b>4</b> ofrecer el programa en PDF (lo comparte un asesor) → <b>5</b> dudas y, al dar los costos, aviso y pase al equipo de ventas. Si alguien del equipo responde (desde el panel o el celular), la IA se apaga en esa charla hasta que la vuelvan a encender.</p>
+        <p class="ag-intro" data-pane="recorrido" style="order:0;grid-column:1/-1"><b>Ahora Giselle charla con sus palabras</b>, con lo que sabe (lecciones, documentos y catálogo): la bienvenida fija y los audios con guion están apagados. Podés volver a prenderlos abajo si algún día los querés. Recorrido completo con guiones: <b>1</b> bienvenida de Giselle → <b>2</b> entender qué necesita (sin interrogatorio) → <b>3</b> audio de los módulos 1 al 5 y audio de los módulos 6 al 10 → <b>4</b> ofrecer el programa en PDF (lo comparte un asesor) → <b>5</b> dudas y, al dar los costos, aviso y pase al equipo de ventas. Si alguien del equipo responde (desde el panel o el celular), la IA se apaga en esa charla hasta que la vuelvan a encender.</p>
         <div class="card mx-card" data-pane="recorrido" style="order:1;grid-column:1/-1"><h3><span class="ic">👋</span>1 · Bienvenida</h3><p class="sub">La manda el sistema con el texto aprobado, sin cambiarlo, a cada charla nueva. Reemplaza a cualquier bienvenida anterior (los flujos de “primer mensaje” que contestaban quedan sin efecto).</p>
           <div class="mx-opt"><div><b>Mandar la bienvenida aprobada</b><small>Solo en charlas que todavía no recibieron ningún mensaje.</small></div>${sw("agWOn", c.journey.welcome.enabled, 1)}</div>
           <div class="mx-row"><label class="field"><span>Cuál manda</span><select class="input" data-k="journey.welcome.option">${[["1", "Opción 1 · profesionalización"], ["2", "Opción 2 · atención personalizada"], ["alternar", "Alternar 1 y 2 (mitad y mitad)"]].map(([v, l]) => `<option value="${v}"${c.journey.welcome.option === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -753,8 +753,9 @@
           <div class="mx-rec" id="agPdfBox"><span class="muted">Cargando…</span></div>
         </div>
         <div class="card mx-card" data-pane="recorrido" style="order:2;grid-column:1/-1"><h3><span class="ic">💰</span>Al llegar a los costos</h3><p class="sub">Apenas Giselle da los precios, costos o formas de pago, el sistema manda este aviso y pasa la charla al equipo de ventas: la IA se pausa, queda la etiqueta “ventas”, una tarea para el asesor y un aviso al equipo.</p>
-          <div class="mx-opt"><div><b>Mandar el aviso y pasar a ventas</b><small>Una sola vez por charla.</small></div>${sw("agSOn", c.journey.sales.enabled, 1)}</div>
-          <label class="field"><span>Mensaje de transferencia</span><textarea class="input" data-k="journey.sales.message" rows="3">${esc(c.journey.sales.message || "")}</textarea></label>
+          <div class="mx-opt"><div><b>Pasar a ventas al dar los costos</b><small>Una sola vez por charla.</small></div>${sw("agSOn", c.journey.sales.enabled, 1)}</div>
+          <div class="mx-opt"><div><b>Mandar el texto fijo de abajo</b><small>Apagado: Giselle avisa con sus palabras que lo contactará un asesor.</small></div>${sw("agSFix", !!c.journey.sales.fixed, 1)}</div>
+          <label class="field"><span>Mensaje de transferencia (solo si el texto fijo está prendido)</span><textarea class="input" data-k="journey.sales.message" rows="3">${esc(c.journey.sales.message || "")}</textarea></label>
         </div>
         <div class="card mx-card" data-pane="recorrido" style="order:3"><h3><span class="ic">🔤</span>Pronunciación en los audios</h3><p class="sub">Cómo se dicen en voz alta algunas palabras. El texto escrito no cambia. ISSA se dice con las letras en inglés.</p>
           <label class="field"><span>Palabra = cómo se dice (una por línea)</span><textarea class="input" id="agSay" rows="4">${esc(Object.entries({"ISSA": "Ai Ess Ess Ei", "NCCA": "En Si Si Ei", "InnovaFit by": "InnovaFit bai", ...(c.voice.say || {})}).map(([k, v]) => k + " = " + v).join("\n"))}</textarea></label>
@@ -791,11 +792,11 @@
         (c.teamPhrases || []).length ? row("i", "Deja al equipo las que empiezan con", q(c.teamPhrases)) : "",
         row(true, "Cuándo", when + " · espera " + (+c.delay || 0) + " s antes de contestar"),
         row(c.journey.welcome.enabled, "Bienvenida aprobada", c.journey.welcome.enabled ? ({"1": "Opción 1 (profesionalización)", "2": "Opción 2 (atención personalizada)", alternar: "Alterna la opción 1 y la 2"})[c.journey.welcome.option] + ({both: ", en nota de voz y por escrito.", voice: ", en nota de voz.", text: ", por escrito."})[c.journey.welcome.format] : "Apagada: el agente saluda con sus palabras."),
-        row(c.journey.program.enabled && !!(c.journey.program.audio1 || "").trim() && !!(c.journey.program.audio2 || "").trim(), "Programa en dos audios + PDF", c.journey.program.enabled ? ((c.journey.program.audio1 || "").trim() && (c.journey.program.audio2 || "").trim() ? "Audio módulos 1-5 → audio módulos 6-10 → " + ({offer: "ofrece el PDF (lo comparte un asesor).", send: "PDF oficial.", off: "sin PDF."})[c.journey.program.pdf] : "⚠️ Faltan los guiones de los audios (pestaña Recorrido).") : "Apagado."),
+        row(c.journey.program.enabled && !!(c.journey.program.audio1 || "").trim() && !!(c.journey.program.audio2 || "").trim(), "Programa en dos audios + PDF", c.journey.program.enabled ? ((c.journey.program.audio1 || "").trim() && (c.journey.program.audio2 || "").trim() ? "Audio módulos 1-5 → audio módulos 6-10 → " + ({offer: "ofrece el PDF (lo comparte un asesor).", send: "PDF oficial.", off: "sin PDF."})[c.journey.program.pdf] : "⚠️ Faltan los guiones de los audios (pestaña Recorrido).") : "Apagado: explica el programa con sus palabras y lo que sabe."),
         row("i", "Si responde una persona del equipo", "La IA se apaga en esa charla hasta que la vuelvan a encender."),
         row("i", "Pasa a un asesor y se apaga en esa charla si escriben", q(c.handoff) || "⚠️ No hay palabras cargadas."),
         row(c.nudge && c.nudge.enabled, "Seguimiento", c.nudge && c.nudge.enabled ? "Retoma la charla con contexto a las " + (c.nudge.hours || [3, 6, 20]).join(", ") + " h sin respuesta." : "Apagado."),
-        row(c.journey.sales.enabled, "Al dar los costos", c.journey.sales.enabled ? "Manda el aviso del asesor de ventas y le pasa la charla al equipo comercial." : "Sigue respondiendo la IA."),
+        row(c.journey.sales.enabled, "Al dar los costos", c.journey.sales.enabled ? (c.journey.sales.fixed ? "Manda el aviso fijo del asesor de ventas" : "Giselle avisa con sus palabras que lo contactará un asesor de ventas") + " y le pasa la charla al equipo comercial." : "Sigue respondiendo la IA."),
         row(c.voice && c.voice.mode !== "off", "Audios", ({off: "Responde solo con texto.", mirror: "Responde con audio cuando el contacto manda un audio.", always: "Responde siempre con nota de voz."})[c.voice && c.voice.mode] || ""),
         row(c.instagram, "Instagram", c.instagram ? "También responde los directos." : "No responde en Instagram."),
       ].join("");
@@ -828,6 +829,7 @@
     $("agWOn").onchange = (e) => { J.welcome.enabled = e.target.checked; dirty(); };
     $("agPOn").onchange = (e) => { J.program.enabled = e.target.checked; dirty(); };
     $("agSOn").onchange = (e) => { J.sales.enabled = e.target.checked; dirty(); };
+    $("agSFix").onchange = (e) => { J.sales.fixed = e.target.checked; dirty(); };
     const dur = (t) => { const s = Math.round(String(t || "").trim().split(/\s+/).filter(Boolean).length / 150 * 60); return s ? "· ~" + (s >= 60 ? Math.floor(s / 60) + " min " + (s % 60 ? s % 60 + " s" : "") : s + " s") : ""; };
     const paintDur = () => { $("agDur1").textContent = dur(J.program.audio1) + " (meta: 1 min)"; $("agDur2").textContent = dur(J.program.audio2) + " (meta: 1 min 40 s)"; };
     paintDur();
@@ -931,7 +933,8 @@
       }
       const tail = () => {
         if(r.pdfRequest) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in"><i class="muted">📄 Solicitud del PDF registrada: tarea y aviso para un asesor.</i></div>`);
-        if(r.sales){ scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(r.sales.message)}<span class="meta">💰 Aviso de ventas · la charla pasa al equipo comercial (la IA se pausa)</span></div>`); history.push({role: "assistant", content: r.sales.message}); }
+        if(r.sales && r.sales.message){ scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(r.sales.message)}<span class="meta">💰 Aviso de ventas · la charla pasa al equipo comercial (la IA se pausa)</span></div>`); history.push({role: "assistant", content: r.sales.message}); }
+        else if(r.sales){ scr.insertAdjacentHTML("beforeend", `<div class="mx-empty" style="padding:6px">💰 La charla pasa al equipo de ventas (la IA se pausa)</div>`); }
       };
       if(!r.reply){ if(!r.welcome && !r.program) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in"><i class='muted'>(no respondería)</i></div>`); tail(); return; }
       const meta = `<span class="meta">${esc(r.provider || "")}${r.voiceEngine ? " · voz " + esc(r.voiceEngine) : ""}</span>`;
