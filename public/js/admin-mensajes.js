@@ -695,6 +695,7 @@
           </div>
           <div class="mx-row" style="margin-top:12px"><label class="field"><span>Espera antes de responder (seg)</span><input class="input" type="number" min="0" max="600" data-k="delay" value="${c.delay}"></label>
           <label class="field"><span>Máx. respuestas por charla al día</span><input class="input" type="number" min="1" max="200" data-k="maxPerDay" value="${c.maxPerDay}"></label></div>
+          <div class="mx-opt"><div><b>No responder a alumnos</b><small>A los que ya son alumnos los atiende el equipo.</small></div>${sw("agSkipStu", c.skipStudents !== false, 1)}</div>
           <p class="hint" style="margin:0">Si alguien del equipo contesta (desde el panel o el celular), la IA se apaga en esa charla hasta que la vuelvan a encender.</p>
         </div>
         <div class="card mx-card" data-pane="reglas" style="order:4"><h3><span class="ic">🙋</span>¿Cuándo pasa a un asesor?</h3><p class="sub">Si el mensaje tiene una de estas palabras, deja de responder y avisa al equipo.</p>
@@ -702,18 +703,18 @@
           <label class="field"><span>Mensaje al derivar</span><input class="input" data-k="handoffMessage" value="${esc(c.handoffMessage)}"></label>
         </div>
         <div class="card mx-card" data-pane="reglas" style="order:2"><h3><span class="ic">💼</span>Frases de anuncios</h3><p class="sub">Si la charla empieza con una de estas frases (por ejemplo, el mensaje de un anuncio), la IA no la atiende: queda para el equipo, con la etiqueta “ventas” y un aviso.</p>
-          <label class="field"><span>Las deja al equipo (una por línea)</span><textarea class="input" data-k="teamPhrases" data-lines rows="2" placeholder="quiero más información">${esc(lines(c.teamPhrases))}</textarea></label>
+          <label class="field"><span>Las deja al equipo (una por línea)</span><textarea class="input" data-k="teamPhrases" data-lines rows="2" placeholder="quiero hablar con ventas">${esc(lines(c.teamPhrases))}</textarea></label>
           <label class="field"><span>Frases que atiende la IA (una por línea)</span><textarea class="input" data-k="aiPhrases" data-lines rows="2" placeholder="quiero más información de la certificación de ISSA CPT">${esc(lines(c.aiPhrases))}</textarea></label>
           <div class="mx-opt"><div><b>La IA solo atiende estas frases</b><small>Si está activo, la IA responde únicamente las charlas cuyo primer mensaje tiene una de las frases de arriba; las demás quedan para el equipo. Si está apagado, esas frases solo ganan sobre las del equipo.</small></div>${sw("agAiOnly", c.aiOnly, 1)}</div>
-          <p class="hint" style="margin:0">No importan mayúsculas, acentos, signos ni emojis, y cuenta si la frase está dentro del mensaje. Solo se mira el primer mensaje de la charla. En una charla puesta en “Siempre” la IA responde igual.</p>
+          <p class="hint" style="margin:0">No importan mayúsculas, acentos, signos ni emojis, y cuenta si la frase está dentro del mensaje. Solo se mira el primer mensaje de la charla. Los mensajes con interés (“Hola, quiero más información”, “me interesa”, “info”, “quisiera informes”…) los atiende Giselle aunque no estén escritos igual. En una charla puesta en “Siempre” la IA responde igual.</p>
         </div>
         <div class="card mx-card" data-pane="estilo" style="order:3"><h3><span class="ic">⚡</span>Qué puede hacer</h3>
           <div class="mx-opt"><div><b>Acciones</b><small>Llenar la ficha del cliente mientras charla, anotar el interés, etiquetar, avisar al equipo y derivar. El lead lo creás vos con el botón Crear lead.</small></div>${sw("agTools", c.tools, 1)}</div>
           <div class="mx-opt"><div><b>Avisos al equipo</b><small>Campana del panel y notificación al celular (ntfy) por cada mensaje nuevo.</small></div>${sw("agNotify", c.notify, 1)}</div>
         </div>
-        <div class="card mx-card" data-pane="reglas" style="order:5"><h3><span class="ic">🔁</span>Seguimiento a los que se enfrían</h3><p class="sub">Si un contacto deja de responder, el agente le escribe una sola vez con algo útil (la duda que quedó, un dato o un testimonio) y una pregunta fácil, antes de que WhatsApp cierre la ventana de 24 h. Solo de 9 a 21 h, nunca a alumnos ni a charlas que sigue una persona.</p>
+        <div class="card mx-card" data-pane="reglas" style="order:5"><h3><span class="ic">🔁</span>Seguimiento a los que se enfrían</h3><p class="sub">Si un prospecto deja de responder, Giselle le escribe a las horas indicadas desde su último mensaje. Cada seguimiento retoma el punto exacto donde quedó la charla (el módulo que se explicó, los costos, el PDF o su objetivo) y no repite el anterior. Se detiene si responde, si pide que no lo contacten o si la charla pasa a una persona. Solo de 9 a 21 h y nunca a alumnos.${c.nudge.since ? " Solo en charlas que empezaron desde el " + esc(K().fmtDateTime(c.nudge.since)) + " (las anteriores no reciben seguimiento)." : ""}</p>
           <div class="mx-opt"><div><b>Seguimiento automático</b><small>Respeta a quién le responde el agente y si está encendido.</small></div>${sw("agNudge", c.nudge.enabled, 1)}</div>
-          <label class="field"><span>Escribirle después de (horas sin respuesta)</span><input class="input" type="number" min="2" max="22" data-k="nudge.afterHours" value="${esc(c.nudge.afterHours)}"></label>
+          <label class="field"><span>Horas sin respuesta (separadas por coma, máx. 22)</span><input class="input" id="agNudgeHours" value="${esc((c.nudge.hours || [3, 6, 20]).join(", "))}" placeholder="3, 6, 20"></label>
           <div class="mx-opt"><div><b>Puede usar testimonios</b><small>Si hay uno que encaje con su caso, lo manda.</small></div>${sw("agNudgeProofs", c.nudge.proofs, 1)}</div>
         </div>
         <div class="card mx-card" data-pane="saber" style="order:4;grid-column:1/-1"><h3><span class="ic">🌟</span>Testimonios de egresados</h3><p class="sub">Audios, videos, fotos o frases de alumnos que ya se formaron. El agente manda el que más se parece a cada contacto cuando duda si funciona, si sirve sin experiencia, si consigue trabajo o si vale el precio. Contale a quién le sirve cada uno.</p>
@@ -728,11 +729,11 @@
               <button class="btn btn-primary btn-sm" id="pfSave">Guardar testimonio</button>
             </div></details>` : ""}
         </div>
-        <p class="ag-intro" data-pane="recorrido" style="order:0;grid-column:1/-1">El orden aprobado para atender a cada prospecto: <b>1</b> bienvenida de Giselle → <b>2</b> entender qué necesita (sin interrogatorio) → <b>3</b> audio de los módulos 1 al 5 y audio de los módulos 6 al 10 → <b>4</b> PDF oficial de Personal Trainer → <b>5</b> dudas, precios e inscripción. Si alguien del equipo responde (desde el panel o el celular), la IA se apaga en esa charla hasta que la vuelvan a encender.</p>
+        <p class="ag-intro" data-pane="recorrido" style="order:0;grid-column:1/-1">El orden aprobado para atender a cada prospecto: <b>1</b> bienvenida de Giselle → <b>2</b> entender qué necesita (sin interrogatorio) → <b>3</b> audio de los módulos 1 al 5 y audio de los módulos 6 al 10 → <b>4</b> ofrecer el programa en PDF (lo comparte un asesor) → <b>5</b> dudas y, al dar los costos, aviso y pase al equipo de ventas. Si alguien del equipo responde (desde el panel o el celular), la IA se apaga en esa charla hasta que la vuelvan a encender.</p>
         <div class="card mx-card" data-pane="recorrido" style="order:1;grid-column:1/-1"><h3><span class="ic">👋</span>1 · Bienvenida</h3><p class="sub">La manda el sistema con el texto aprobado, sin cambiarlo, a cada charla nueva. Reemplaza a cualquier bienvenida anterior (los flujos de “primer mensaje” que contestaban quedan sin efecto).</p>
           <div class="mx-opt"><div><b>Mandar la bienvenida aprobada</b><small>Solo en charlas que todavía no recibieron ningún mensaje.</small></div>${sw("agWOn", c.journey.welcome.enabled, 1)}</div>
           <div class="mx-row"><label class="field"><span>Cuál manda</span><select class="input" data-k="journey.welcome.option">${[["1", "Opción 1 · profesionalización"], ["2", "Opción 2 · atención personalizada"], ["alternar", "Alternar 1 y 2 (mitad y mitad)"]].map(([v, l]) => `<option value="${v}"${c.journey.welcome.option === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
-          <label class="field"><span>Cómo</span><select class="input" data-k="journey.welcome.format">${[["text", "Mensaje escrito"], ["voice", "Nota de voz"]].map(([v, l]) => `<option value="${v}"${c.journey.welcome.format === v ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
+          <label class="field"><span>Cómo</span><select class="input" data-k="journey.welcome.format">${[["both", "Nota de voz + mensaje escrito"], ["voice", "Solo nota de voz"], ["text", "Solo mensaje escrito"]].map(([v, l]) => `<option value="${v}"${c.journey.welcome.format === v ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
           <div class="ag-two">
             <label class="field"><span>Opción 1 · Enfoque en profesionalización</span><textarea class="input" data-k="journey.welcome.text1" rows="9">${esc(c.journey.welcome.text1)}</textarea><button type="button" class="btn btn-ghost btn-sm" data-hear="journey.welcome.text1" style="margin-top:6px">▶️ Escuchar en voz</button></label>
             <label class="field"><span>Opción 2 · Enfoque en atención personalizada</span><textarea class="input" data-k="journey.welcome.text2" rows="9">${esc(c.journey.welcome.text2)}</textarea><button type="button" class="btn btn-ghost btn-sm" data-hear="journey.welcome.text2" style="margin-top:6px">▶️ Escuchar en voz</button></label>
@@ -745,13 +746,19 @@
             <label class="field"><span>Audio 1 · Módulos 1 al 5 <small class="muted" id="agDur1"></small></span><textarea class="input" data-k="journey.program.audio1" rows="9" placeholder="Te cuento cómo está armado el programa…">${esc(c.journey.program.audio1)}</textarea><button type="button" class="btn btn-ghost btn-sm" data-listen="1" style="margin-top:6px">▶️ Escuchar audio 1</button></label>
             <label class="field"><span>Audio 2 · Módulos 6 al 10 <small class="muted" id="agDur2"></small></span><textarea class="input" data-k="journey.program.audio2" rows="9" placeholder="Ahora los módulos del 6 al 10…">${esc(c.journey.program.audio2)}</textarea><button type="button" class="btn btn-ghost btn-sm" data-listen="2" style="margin-top:6px">▶️ Escuchar audio 2</button></label>
           </div>
-          <h4 class="eyebrow" style="margin:16px 0 8px">📄 PDF oficial de Personal Trainer</h4>
-          <div class="mx-opt"><div><b>Mandar el PDF después de los dos audios</b><small>Nunca antes ni en lugar de los audios.</small></div>${sw("agPPdf", c.journey.program.pdf, 1)}</div>
+          <h4 class="eyebrow" style="margin:16px 0 8px">📄 Programa de estudios en PDF</h4>
+          <label class="field"><span>Después de los módulos 6 al 10</span><select class="input" data-k="journey.program.pdf">${[["offer", "Ofrecer el PDF: si lo quiere, se registra y un asesor se lo comparte"], ["send", "Mandar el PDF subido automáticamente"], ["off", "No ofrecer ni mandar el PDF"]].map(([v, l]) => `<option value="${v}"${c.journey.program.pdf === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field"><span>Mensaje que ofrece el PDF</span><textarea class="input" data-k="journey.program.offerText" rows="3">${esc(c.journey.program.offerText || "")}</textarea></label>
+          <p class="hint" style="margin:0 0 8px">Si el contacto lo quiere, queda la etiqueta “pdf”, una tarea para el asesor y un aviso. Giselle nunca dice que ya lo mandó.</p>
           <div class="mx-rec" id="agPdfBox"><span class="muted">Cargando…</span></div>
         </div>
+        <div class="card mx-card" data-pane="recorrido" style="order:2;grid-column:1/-1"><h3><span class="ic">💰</span>Al llegar a los costos</h3><p class="sub">Apenas Giselle da los precios, costos o formas de pago, el sistema manda este aviso y pasa la charla al equipo de ventas: la IA se pausa, queda la etiqueta “ventas”, una tarea para el asesor y un aviso al equipo.</p>
+          <div class="mx-opt"><div><b>Mandar el aviso y pasar a ventas</b><small>Una sola vez por charla.</small></div>${sw("agSOn", c.journey.sales.enabled, 1)}</div>
+          <label class="field"><span>Mensaje de transferencia</span><textarea class="input" data-k="journey.sales.message" rows="3">${esc(c.journey.sales.message || "")}</textarea></label>
+        </div>
         <div class="card mx-card" data-pane="recorrido" style="order:3"><h3><span class="ic">🔤</span>Pronunciación en los audios</h3><p class="sub">Cómo se dicen en voz alta algunas palabras. El texto escrito no cambia. ISSA se dice con las letras en inglés.</p>
-          <label class="field"><span>Palabra = cómo se dice (una por línea)</span><textarea class="input" id="agSay" rows="4">${esc(Object.entries(c.voice.say || {"ISSA": "Ai Ess Ess Ei", "InnovaFit by": "InnovaFit bai"}).map(([k, v]) => k + " = " + v).join("\n"))}</textarea></label>
-          <button type="button" class="btn btn-ghost btn-sm" id="agSayHear">▶️ Escuchar “InnovaFit by ISSA”</button>
+          <label class="field"><span>Palabra = cómo se dice (una por línea)</span><textarea class="input" id="agSay" rows="4">${esc(Object.entries({"ISSA": "Ai Ess Ess Ei", "NCCA": "En Si Si Ei", "InnovaFit by": "InnovaFit bai", ...(c.voice.say || {})}).map(([k, v]) => k + " = " + v).join("\n"))}</textarea></label>
+          <button type="button" class="btn btn-ghost btn-sm" id="agSayHear">▶️ Escuchar “InnovaFit by ISSA… NCCA”</button>
         </div>
         <div class="card mx-card" data-pane="recorrido" style="order:4"><h3><span class="ic">🧑</span>Cuando responde una persona</h3><p class="sub">Si alguien del equipo escribe en una charla, desde este panel o desde el WhatsApp del celular, la IA se apaga en esa charla para siempre: no responde, no hace seguimiento y se cancela lo que tenía pendiente.</p>
           <p class="hint" style="margin:0">Para que vuelva a atender, abrí la charla en la bandeja y tocá <b>Volver a encender la IA</b> (o elegí “Según reglas” en Ajustes).</p>
@@ -778,15 +785,17 @@
       const when = sc.mode === "always" ? "Las 24 h, todos los días" : (sc.mode === "inside" ? "Solo dentro de " : "Solo fuera de ") + esc(sc.from) + " a " + esc(sc.to) + " (" + (sc.days || []).map((d) => DAYS[d]).join(" ") + ")";
       $("agSum").innerHTML = [
         row(c.enabled, c.enabled ? "El agente está encendido" : "El agente está apagado", c.enabled ? "" : "No responde a nadie, salvo en las charlas puestas en “Siempre”."),
+        row(c.skipStudents !== false, c.skipStudents !== false ? "No responde a alumnos" : "También responde a alumnos", ""),
         row(true, "Responde a: " + (AG_AUD[c.audience] || c.audience), c.audience === "new" && c.newSince ? "Que escribieron por primera vez desde el " + K().fmtDateTime(c.newSince) + "." : ""),
         c.aiOnly ? row(true, "Solo si el primer mensaje dice", q(c.aiPhrases) || "⚠️ No cargaste ninguna frase: así no responde a nadie.") : "",
         (c.teamPhrases || []).length ? row("i", "Deja al equipo las que empiezan con", q(c.teamPhrases)) : "",
         row(true, "Cuándo", when + " · espera " + (+c.delay || 0) + " s antes de contestar"),
-        row(c.journey.welcome.enabled, "Bienvenida aprobada", c.journey.welcome.enabled ? ({"1": "Opción 1 (profesionalización)", "2": "Opción 2 (atención personalizada)", alternar: "Alterna la opción 1 y la 2"})[c.journey.welcome.option] + (c.journey.welcome.format === "voice" ? ", en nota de voz." : ", por escrito.") : "Apagada: el agente saluda con sus palabras."),
-        row(c.journey.program.enabled && !!(c.journey.program.audio1 || "").trim() && !!(c.journey.program.audio2 || "").trim(), "Programa en dos audios + PDF", c.journey.program.enabled ? ((c.journey.program.audio1 || "").trim() && (c.journey.program.audio2 || "").trim() ? "Audio módulos 1-5 → audio módulos 6-10 → " + (c.journey.program.pdf ? "PDF oficial." : "sin PDF.") : "⚠️ Faltan los guiones de los audios (pestaña Recorrido).") : "Apagado."),
+        row(c.journey.welcome.enabled, "Bienvenida aprobada", c.journey.welcome.enabled ? ({"1": "Opción 1 (profesionalización)", "2": "Opción 2 (atención personalizada)", alternar: "Alterna la opción 1 y la 2"})[c.journey.welcome.option] + ({both: ", en nota de voz y por escrito.", voice: ", en nota de voz.", text: ", por escrito."})[c.journey.welcome.format] : "Apagada: el agente saluda con sus palabras."),
+        row(c.journey.program.enabled && !!(c.journey.program.audio1 || "").trim() && !!(c.journey.program.audio2 || "").trim(), "Programa en dos audios + PDF", c.journey.program.enabled ? ((c.journey.program.audio1 || "").trim() && (c.journey.program.audio2 || "").trim() ? "Audio módulos 1-5 → audio módulos 6-10 → " + ({offer: "ofrece el PDF (lo comparte un asesor).", send: "PDF oficial.", off: "sin PDF."})[c.journey.program.pdf] : "⚠️ Faltan los guiones de los audios (pestaña Recorrido).") : "Apagado."),
         row("i", "Si responde una persona del equipo", "La IA se apaga en esa charla hasta que la vuelvan a encender."),
         row("i", "Pasa a un asesor y se apaga en esa charla si escriben", q(c.handoff) || "⚠️ No hay palabras cargadas."),
-        row(c.nudge && c.nudge.enabled, "Seguimiento", c.nudge && c.nudge.enabled ? "Escribe una vez a quien deja de responder " + c.nudge.afterHours + " h." : "Apagado."),
+        row(c.nudge && c.nudge.enabled, "Seguimiento", c.nudge && c.nudge.enabled ? "Retoma la charla con contexto a las " + (c.nudge.hours || [3, 6, 20]).join(", ") + " h sin respuesta." : "Apagado."),
+        row(c.journey.sales.enabled, "Al dar los costos", c.journey.sales.enabled ? "Manda el aviso del asesor de ventas y le pasa la charla al equipo comercial." : "Sigue respondiendo la IA."),
         row(c.voice && c.voice.mode !== "off", "Audios", ({off: "Responde solo con texto.", mirror: "Responde con audio cuando el contacto manda un audio.", always: "Responde siempre con nota de voz."})[c.voice && c.voice.mode] || ""),
         row(c.instagram, "Instagram", c.instagram ? "También responde los directos." : "No responde en Instagram."),
       ].join("");
@@ -813,12 +822,12 @@
       dirty();
     };
     const bindSw = (id, key) => { $(id).onchange = (e) => { c[key] = e.target.checked; dirty(); }; };
-    bindSw("agIg", "instagram"); bindSw("agTools", "tools"); bindSw("agNotify", "notify"); bindSw("agAiOnly", "aiOnly");
+    bindSw("agIg", "instagram"); bindSw("agTools", "tools"); bindSw("agNotify", "notify"); bindSw("agAiOnly", "aiOnly"); bindSw("agSkipStu", "skipStudents");
     // recorrido: bienvenida, programa, PDF y pronunciación
     const J = c.journey;
     $("agWOn").onchange = (e) => { J.welcome.enabled = e.target.checked; dirty(); };
     $("agPOn").onchange = (e) => { J.program.enabled = e.target.checked; dirty(); };
-    $("agPPdf").onchange = (e) => { J.program.pdf = e.target.checked; dirty(); };
+    $("agSOn").onchange = (e) => { J.sales.enabled = e.target.checked; dirty(); };
     const dur = (t) => { const s = Math.round(String(t || "").trim().split(/\s+/).filter(Boolean).length / 150 * 60); return s ? "· ~" + (s >= 60 ? Math.floor(s / 60) + " min " + (s % 60 ? s % 60 + " s" : "") : s + " s") : ""; };
     const paintDur = () => { $("agDur1").textContent = dur(J.program.audio1) + " (meta: 1 min)"; $("agDur2").textContent = dur(J.program.audio2) + " (meta: 1 min 40 s)"; };
     paintDur();
@@ -849,7 +858,7 @@
       c.voice.say = say; dirty();
     });
     $("agSayHear").onclick = (e) => busy(e.currentTarget, async () => {
-      try{ playB64(await post("/agent/voice-sample", {voice: c.voice, text: "¡Bienvenido a InnovaFit by ISSA! La certificación ISSA de entrenador personal."})); }catch(err){ fail(err); }
+      try{ playB64(await post("/agent/voice-sample", {voice: c.voice, text: "¡Bienvenido a InnovaFit by ISSA! La certificación ISSA de entrenador personal, con acreditación NCCA."})); }catch(err){ fail(err); }
     });
     const paintPdf = async () => {
       const box = $("agPdfBox"); if(!box) return;
@@ -857,7 +866,7 @@
       try{ st = await get("/agent/program"); }catch(err){ box.innerHTML = `<span class="err">${esc(errMsg(err))}</span>`; return; }
       if(!$("agPdfBox")) return;
       const a = (x, n) => x.ready ? `<audio controls preload="none" src="${esc(x.url)}"></audio><small class="muted">Audio ${n} listo para enviar</small>` : `<small class="muted">Audio ${n}: se genera al guardar el guion</small>`;
-      box.innerHTML = `${st.pdf ? `<a class="btn btn-ghost btn-sm" href="${esc(st.pdf.url)}" target="_blank" rel="noopener">📄 ${esc(st.pdf.name)}</a><button type="button" class="mx-x" id="agPdfDel" title="Quitar PDF">✕</button>` : '<span class="muted" style="font-size:13px">⚠️ Todavía no subiste el PDF: sin él, el agente manda solo los audios.</span>'}
+      box.innerHTML = `${st.pdf ? `<a class="btn btn-ghost btn-sm" href="${esc(st.pdf.url)}" target="_blank" rel="noopener">📄 ${esc(st.pdf.name)}</a><button type="button" class="mx-x" id="agPdfDel" title="Quitar PDF">✕</button>` : `<span class="muted" style="font-size:13px">${J.program.pdf === "send" ? "⚠️ Todavía no subiste el PDF: sin él, el agente manda solo los audios." : "Podés subir el PDF para tenerlo a mano (en modo “Ofrecer”, lo comparte el asesor)."}</span>`}
         <label class="btn btn-primary btn-sm" style="cursor:pointer">${st.pdf ? "Reemplazar PDF" : "📄 Subir PDF"}<input type="file" id="agPdfFile" accept="application/pdf,.pdf" hidden></label>
         <div style="flex-basis:100%;display:grid;gap:6px;margin-top:8px">${a(st.audio1, 1)}${a(st.audio2, 2)}</div>`;
       $("agPdfFile").onchange = async (e) => {
@@ -874,6 +883,7 @@
     };
     paintPdf();
     $("agNudge").onchange = (e) => { c.nudge.enabled = e.target.checked; dirty(); };
+    $("agNudgeHours").oninput = (e) => { c.nudge.hours = e.target.value.split(/[,\s]+/).map(Number).filter((n) => n >= 1 && n <= 22); dirty(); };
     $("agNudgeProofs").onchange = (e) => { c.nudge.proofs = e.target.checked; dirty(); };
     paintProofs();
     if($("pfSave")) $("pfSave").onclick = (e) => busy(e.currentTarget, async () => {
@@ -908,18 +918,22 @@
       if(r.state) tryState = r.state;
       if(r.welcome){
         const w = r.welcome, tag = `<span class="meta">Bienvenida aprobada · opción ${esc(w.option)}</span>`;
-        scr.insertAdjacentHTML("beforeend", w.format === "voice"
-          ? `<div class="mx-b in mx-vn">${w.audio ? `<audio controls src="data:${esc(w.audioMime || "audio/mpeg")};base64,${w.audio}"></audio>` : `<small class="err">${esc(w.voiceError || "No se pudo generar el audio.")}</small>`}<details><summary class="muted">Lo que dice</summary>${esc(w.text)}</details>${tag}</div>`
-          : `<div class="mx-b in" style="white-space:pre-line">${esc(w.text)}${tag}</div>`);
+        if(w.format === "voice" || w.format === "both") scr.insertAdjacentHTML("beforeend", `<div class="mx-b in mx-vn">${w.audio ? `<audio controls src="data:${esc(w.audioMime || "audio/mpeg")};base64,${w.audio}"></audio>` : `<small class="err">${esc(w.voiceError || "No se pudo generar el audio.")}</small>`}<details><summary class="muted">Lo que dice</summary>${esc(w.text)}</details>${tag}</div>`);
+        if(w.format !== "voice") scr.insertAdjacentHTML("beforeend", `<div class="mx-b in" style="white-space:pre-line">${esc(w.text)}${tag}</div>`);
         history.push({role: "assistant", content: w.text});
       }
       if(r.program){
         const p = r.program;
         [1, 2].forEach((n) => { const a = p["audio" + n] || {}; scr.insertAdjacentHTML("beforeend", `<div class="mx-b in mx-vn">${a.url ? `<audio controls preload="none" src="${esc(a.url)}"></audio>` : `<small class="err">${esc(a.error || "Audio sin generar")}</small>`}<details><summary class="muted">Módulos ${n === 1 ? "1 al 5" : "6 al 10"}${a.seconds ? " · ~" + a.seconds + " s" : ""}</summary>${esc(a.text || "")}</details><span class="meta">🎧 Audio ${n} del programa</span></div>`); });
-        scr.insertAdjacentHTML("beforeend", p.pdf ? `<div class="mx-b in"><a href="${esc(p.pdf.url)}" target="_blank" rel="noopener">📄 ${esc(p.pdf.name)}</a><span class="meta">PDF oficial (después de los audios)</span></div>` : `<div class="mx-b in"><i class="muted">(sin PDF cargado)</i></div>`);
-        history.push({role: "assistant", content: "[Le mandé el audio de los módulos 1 al 5, el de los módulos 6 al 10" + (p.pdf ? " y el PDF oficial" : "") + ".]"});
+        if(p.offer) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(p.offer)}<span class="meta">📄 Ofrece el PDF (después de los módulos 6 al 10)</span></div>`);
+        else if(p.pdf) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in"><a href="${esc(p.pdf.url)}" target="_blank" rel="noopener">📄 ${esc(p.pdf.name)}</a><span class="meta">PDF oficial (después de los audios)</span></div>`);
+        history.push({role: "assistant", content: "[Le mandé el audio de los módulos 1 al 5, el de los módulos 6 al 10" + (p.pdf ? " y el PDF oficial" : "") + ".]" + (p.offer ? "\n" + p.offer : "")});
       }
-      if(!r.reply){ if(!r.welcome && !r.program) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in"><i class='muted'>(no respondería)</i></div>`); return; }
+      const tail = () => {
+        if(r.pdfRequest) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in"><i class="muted">📄 Solicitud del PDF registrada: tarea y aviso para un asesor.</i></div>`);
+        if(r.sales){ scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(r.sales.message)}<span class="meta">💰 Aviso de ventas · la charla pasa al equipo comercial (la IA se pausa)</span></div>`); history.push({role: "assistant", content: r.sales.message}); }
+      };
+      if(!r.reply){ if(!r.welcome && !r.program) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in"><i class='muted'>(no respondería)</i></div>`); tail(); return; }
       const meta = `<span class="meta">${esc(r.provider || "")}${r.voiceEngine ? " · voz " + esc(r.voiceEngine) : ""}</span>`;
       if(r.voice){
         scr.insertAdjacentHTML("beforeend", `<div class="mx-b in mx-vn"><audio controls src="${r.audio ? "data:" + (r.audioMime || "audio/mpeg") + ";base64," + r.audio : ""}"></audio>
@@ -929,6 +943,7 @@
         if(r.alsoText) scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(r.alsoText)}</div>`);
       }else (r.parts && r.parts.length ? r.parts : [r.reply]).forEach((p, i, all) => scr.insertAdjacentHTML("beforeend", `<div class="mx-b in">${esc(p)}${i === all.length - 1 ? meta : i === 0 && all.length > 1 ? `<span class="meta">${all.length} mensajes · 5 s entre cada uno</span>` : ""}</div>`));
       history.push({role: "assistant", content: r.reply});
+      tail();
     };
     const ask = (text, heardAudio) => busy($("agGo"), async () => {
       const wait = document.createElement("div");
