@@ -65,7 +65,7 @@
     stopVoice();
   }
 
-  const TABS = [["bandeja", "Bandeja"], ["pipeline", "Pipeline"], ["agente", "Agente IA"], ["flujos", "Flujos"], ["avisos", "Avisos"], ["clon", "Mi clon"], ["conexion", "Conexión"]];
+  const TABS = [["bandeja", "Bandeja"], ["pipeline", "Pipeline"], ["agente", "Agente IA"], ["metricas", "Métricas"], ["flujos", "Flujos"], ["avisos", "Avisos"], ["clon", "Mi clon"], ["conexion", "Conexión"]];
 
   async function render(id){
     leave();
@@ -84,6 +84,7 @@
     if(S.tab === "bandeja") await renderInbox(body, params.get("c"));
     else if(S.tab === "pipeline") await renderPipeline(body, params.get("l"));
     else if(S.tab === "agente") await renderAgent(body);
+    else if(S.tab === "metricas") await AdminMetricas.render(body, {get, post, put, every: (fn, t) => S.timers.push(setInterval(fn, t))});
     else if(S.tab === "flujos") await renderFlows(body);
     else if(S.tab === "avisos") await renderReach(body);
     else if(S.tab === "clon") await renderClone(body);
@@ -1833,7 +1834,7 @@
   async function renderConnect(body){
     const [s, cu] = await Promise.all([get("/status"), get("/ai/usage").catch(() => null)]);
     const usd = (n) => "US$ " + (n >= 1 ? n.toFixed(2) : n >= 0.01 ? n.toFixed(3) : n.toFixed(4));
-    const USE_LABEL = {whatsapp: "Agente de WhatsApp", copilot: "Copiloto", clone: "Mi clon", fondo: "Resúmenes y memoria", prueba: "Pruebas de clave"};
+    const USE_LABEL = {whatsapp: "Agente de WhatsApp", copilot: "Copiloto", clone: "Mi clon", fondo: "Resúmenes, memoria y auditoría", metricas: "Informe de Métricas", prueba: "Pruebas de clave"};
     const modelName = (id) => ((cu && cu.models.find((m) => m.id === id)) || {label: id}).label;
     // Menú de modelos de Claude con lo que cuesta cada respuesta (según el promedio real, o uno típico)
     const claudeSelect = (p) => `<input type="hidden" data-model value="${esc(p.model || p.defaultModel)}">
