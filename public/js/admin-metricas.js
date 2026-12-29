@@ -4,7 +4,8 @@
   "use strict";
   const {esc, errMsg} = UI;
   const K = () => window.AdminKit;
-  const V = {range: "all", tab: "resumen", q: "", st: ""};
+  const G = window.MetricasGraficos;
+  const V = {range: "all", tab: "diagnostico", q: "", st: "", cause: "bien", more: 6, open: null, lesson: null, page: 0, text: {}};
   let api, box, D, R, H0;
 
   /* ---------- formato ---------- */
@@ -35,13 +36,11 @@
     const top = max || Math.max(1, ...list.map((x) => value(x) || 0));
     return `<div class="mt-rows">${list.map((x) => `<div class="mt-row${cl ? " cl" : ""}${few && few(x) ? " few" : ""}"><span>${esc(x.label)}</span><em>${text(x)}</em><i><u style="width:${Math.min(100, ((value(x) || 0) / top) * 100)}%"></u></i></div>`).join("")}</div>`;
   };
-  const rateRows = (list) => rows(list, {max: 100, value: (x) => x.rate, text: (x) => `${pc(x.rate)} <small>de ${num(x.n)}</small>`, few: (x) => x.n < 10});
   const samples = (list) => list && list.length ? `<div class="mt-sam">${list.map((s) => `<a href="${chat(s.id)}"><b>${esc(s.name)}</b> <small>${s.at ? dt(s.at) : ""}</small><br>${esc(s.text || s.detail || "")}${s.quote ? ` <small>«${esc(s.quote)}»</small>` : ""}</a>`).join("")}</div>` : "";
   const chips = (list) => list && list.length ? `<div class="mt-chips">${list.map((s) => `<a href="${chat(s.id)}">Ver charla de ${esc(s.name)}</a>`).join("")}</div>` : "";
   const table = (head, body) => `<div class="mt-tw"><table><thead><tr>${head.map((h, i) => `<th${i ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
 
   /* ---------- gráficos ---------- */
-  const nice = (m) => { const p = 10 ** Math.floor(Math.log10(Math.max(1, m))); return [1, 2, 4, 5, 10].map((k) => k * p).find((x) => x >= m) || 10 * p; };
   function frame(n, max, fmt, inner){
     const W = 520, HH = 210, L = 38, B = 24, T = 8, w = W - L, h = HH - B - T;
     const y = (v) => T + h - (v / max) * h, step = w / n, x = (i) => L + i * step;
@@ -49,16 +48,6 @@
     const every = Math.max(1, Math.ceil(n / 7));
     const lab = (l) => l.map((t, i) => (i % every ? "" : `<text x="${x(i) + step / 2}" y="${HH - 6}" text-anchor="middle">${t}</text>`)).join("");
     return inner({W, HH, L, T, h, w, x, y, step, grid, lab});
-  }
-  function barsChart(days){
-    const max = nice(Math.max(1, ...days.flatMap((d) => [d.ai, d.client])));
-    return `<div class="mt-legend"><span><i style="background:var(--m-ai)"></i>Respuestas de la IA</span><span><i style="background:var(--m-cl)"></i>Mensajes de clientes</span></div>` +
-      frame(days.length, max, (v) => num(v), (f) => {
-        const bw = Math.max(1.5, Math.min(18, f.step * .36));
-        const bar = (cx, v, c) => { const y = f.y(v), hh = f.T + f.h - y, r = Math.min(4, bw / 2, hh); return v ? `<path fill="${c}" d="M${cx} ${y + hh}V${y + r}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${y + hh}z"/>` : ""; };
-        return `<svg class="mt-svg" viewBox="0 0 ${f.W} ${f.HH}" role="img" aria-label="Mensajes por día de la IA y de los clientes">${f.grid}${days.map((d, i) => { const m = f.x(i) + f.step / 2; return bar(m - bw - 1, d.ai, "var(--m-ai)") + bar(m + 1, d.client, "var(--m-cl)"); }).join("")}${f.lab(days.map((d) => dayLbl(d.day)))}
-          ${days.map((d, i) => `<rect class="hit" x="${f.x(i)}" y="${f.T}" width="${f.step}" height="${f.h}" data-tip="${esc(dayLbl(d.day) + "\nIA: " + d.ai + " respuestas\nClientes: " + d.client + " mensajes\nCharlas nuevas: " + d.convs)}"/>`).join("")}</svg>`;
-      });
   }
   function rateChart(days){
     const v = days.map((d) => (d.known ? (d.answered / d.known) * 100 : null));
@@ -71,17 +60,90 @@
         ${days.map((d, i) => `<rect class="hit" x="${f.x(i)}" y="${f.T}" width="${f.step}" height="${f.h}" data-tip="${esc(dayLbl(d.day) + "\n" + (d.known ? pc(v[i]) + " contestados\n" + d.answered + " de " + d.known + " mensajes" : "Sin datos"))}"/>`).join("")}</svg>`;
     });
   }
-  function heat(m){
-    const max = Math.max(1, ...m.flat()), D7 = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
-    return `<div class="mt-heat">${m.map((r, d) => `<span>${D7[d]}</span>` + r.map((n, h) => `<i${n ? ` style="background:color-mix(in srgb,var(--m-cl) ${Math.round(18 + (n / max) * 82)}%,var(--card))"` : ""} data-tip="${D7[d]} ${h}:00 a ${h + 1}:00\n${plural(n, "mensaje", "mensajes")}"></i>`).join("")).join("")}<span></span>${Array.from({length: 24}, (_, h) => `<span>${h % 6 ? "" : h}</span>`).join("")}</div>`;
+  /* ---------- ejemplos reales ---------- */
+  const TAGS = {bien: ["Giselle respondió bien", "b"], mejorable: ["Pudo responder mejor", "o"], fallo: ["Fallamos nosotros", "o"]};
+  const dot = (g) => `<i class="mt-pt" style="background:${G.COL[g]}"></i>`;
+  const outLabel = (k) => (D.diagnosis.outcomes.find((o) => o.key === k) || {}).label || "";
+  // lo que escribió el cliente, lo que contestó Giselle y qué pasó después
+  function caseCard(c, teach = true){
+    const lost = c.outcome === "silencio", tag = lost ? TAGS[c.cause] : [outLabel(c.outcome), G.groupOf(c)];
+    const what = lost
+      ? c.cause === "bien" ? "La respuesta fue correcta. El cliente no volvió a escribir: acá hay que mejorar cómo se retoma la charla." : c.flaws.length ? c.flaws.join(". ") + "." : "La lectura de la charla encontró algo para mejorar."
+      : "";
+    return `<article class="mt-case"><header>${dot(tag[1])}<b>${esc(tag[0])}</b><a href="${chat(c.id)}">${esc(c.name)}</a></header>
+      ${c.client ? `<div class="mt-bub in"><small>Cliente</small>${esc(c.client)}</div>` : ""}
+      <div class="mt-bub out"><small>Giselle${c.voice ? " · nota de voz" : ""}${c.waited != null ? " · tardó " + dur(c.waited) : ""}</small>${esc(c.reply)}</div>
+      ${lost ? `<div class="mt-gap">Sin respuesta del cliente desde hace ${dur(c.silence)}${c.follow ? ` · ${plural(c.follow, "seguimiento", "seguimientos")}` : ""}</div>` : ""}
+      ${what ? `<p>${esc(what)}</p>` : ""}${c.why ? `<p>${esc(c.why)}</p>` : ""}${c.better ? `<p><b>Qué convenía hacer:</b> ${esc(c.better)}</p>` : ""}
+      <footer><a class="btn btn-ghost btn-sm" href="${chat(c.id)}">Abrir charla</a>${teach ? `<button type="button" class="btn btn-ghost btn-sm" data-fromcase="${c.id}">Enseñarle</button>` : ""}</footer></article>`;
+  }
+  const pairCard = (e) => `<article class="mt-case"><header>${dot("ok")}<b>El cliente siguió</b><a href="${chat(e.id)}">${esc(e.name)}</a></header>${e.client ? `<div class="mt-bub in"><small>Cliente</small>${esc(e.client)}</div>` : ""}<div class="mt-bub out"><small>Giselle${e.voice ? " · nota de voz" : ""}</small>${esc(e.reply)}</div><div class="mt-bub in"><small>Contestó a los ${dur(e.delay)}</small>${esc(e.after)}</div></article>`;
+  const picked = () => D.diagnosis.cases.filter((c) => (TAGS[V.cause] ? c.cause === V.cause : c.outcome === V.cause));
+  const caseList = () => { const l = picked(); return l.length ? `<div class="mt-cases">${l.slice(0, V.more).map((c) => caseCard(c)).join("")}</div>${l.length > V.more ? `<div style="text-align:center;margin-top:14px"><button type="button" class="btn btn-ghost btn-sm" data-more>Ver más ejemplos (${num(l.length - V.more)})</button></div>` : ""}` : none("No hay charlas de este tipo en el período."); };
+  function verdict(g){
+    const c = Object.fromEntries(g.causes.map((x) => [x.key, x]));
+    if(!g.lost) return ["Ningún cliente quedó en silencio", "Todas las charlas de este período avanzaron o siguen en curso."];
+    const good = c.bien.pct || 0;
+    if(good >= 60) return ["Giselle responde bien: hay que cambiar la estrategia", `${num(c.bien.n)} de ${num(g.lost)} clientes que dejaron de escribir habían recibido una respuesta correcta. Corregir respuestas no los va a traer de vuelta; lo que hay que mejorar es cómo se retoma y se cierra la charla.`];
+    if(good >= 40) return ["Mitad estrategia, mitad respuestas", `${num(c.bien.n)} de ${num(g.lost)} clientes se fueron después de una respuesta correcta. En los demás había algo para mejorar.`];
+    return ["Hay respuestas para corregir", `En ${num(g.lost - c.bien.n)} de ${num(g.lost)} charlas que se cortaron, el último mensaje tenía algo para mejorar o hubo una falla.`];
+  }
+
+  /* ---------- el cerebro ---------- */
+  const PER = 8;
+  const lessonsList = () => [...(V.custom ? [V.custom] : []), ...D.diagnosis.lessons];
+  function lessonPanel(l){
+    if(!l) return `<div class="mt-learn empty"><p>Tocá una sugerencia para ver de dónde sale, leer un caso real y enseñársela a Giselle.</p></div>`;
+    const ex = l.ids.map((id) => D.diagnosis.cases.find((c) => c.id === id)).filter(Boolean).slice(0, 2), draft = V.text[l.key] ?? l.rule;
+    return `<div class="mt-learn"><span class="mt-tag">${esc(l.area)}${l.ai ? " · de la lectura de las charlas" : ""}</span><h3>${esc(l.title)}</h3><p>${esc(l.why)}</p>
+      <label class="field"><span>${l.rule ? "Lo que va a aprender (podés cambiarlo)" : esc(l.need || "¿Qué tiene que aprender?")}</span><textarea class="input" id="mtTeach" rows="4" maxlength="2000" placeholder="Escribilo como se lo explicarías a una persona del equipo. No hace falta un texto exacto: Giselle lo dice con sus palabras.">${esc(draft)}</textarea></label>
+      <div class="mt-tools" style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-learn="${esc(l.key)}">Enseñárselo</button><button type="button" class="btn btn-ghost btn-sm" data-skip="${esc(l.key)}">No hace falta</button></div>
+      ${ex.length ? `<h4>${ex.length === 1 ? "Un caso real" : "Casos reales"}</h4><div class="mt-cases">${ex.map((c) => caseCard(c, false)).join("")}</div>` : ""}</div>`;
   }
 
   /* ---------- pestañas ---------- */
-  const TABS = [["resumen", "Resumen"], ["clientes", "Clientes"], ["funciona", "Qué funciona"], ["errores", "Errores a corregir"], ["analisis", "Análisis y sugerencias"], ["charlas", "Charla por charla"]];
+  const TABS = [["diagnostico", "Diagnóstico"], ["cerebro", "Cerebro de Giselle"], ["ventas", "Ventas"], ["resumen", "Números"], ["clientes", "Clientes"], ["funciona", "Qué funciona"], ["errores", "Errores a corregir"], ["analisis", "Análisis y sugerencias"], ["charlas", "Charla por charla"]];
   const delta = (i) => i.change == null ? "—" : `<span class="${i.better === true ? "mt-up" : i.better === false ? "mt-down" : ""}">${i.change > 0 ? "+" : ""}${num(i.change, 1)}${i.unit === "%" ? " pts" : "%"}${i.better === true ? " · mejora" : i.better === false ? " · empeora" : " · igual"}</span>`;
   const val = (i, v) => (i.unit === "ms" ? dur(v) : i.unit === "%" ? pc(v) : num(v, 1));
 
   const VIEW = {
+    diagnostico(){
+      const g = D.diagnosis, [title, text] = verdict(g), st = R && R.report && R.report.strategy;
+      const lab = Object.fromEntries([...g.outcomes, ...g.causes].map((x) => [x.key, x.label]));
+      const color = {bien: G.COL.b, mejorable: "color-mix(in srgb,var(--m-ai) 60%,var(--card))", fallo: G.COL.o};
+      const cnt = (k) => (TAGS[k] ? g.causes : g.outcomes).find((x) => x.key === k).n;
+      if(!V.touched && !cnt(V.cause)) V.cause = (g.causes.find((x) => x.n) || g.outcomes.find((x) => x.n) || {key: "bien"}).key;
+      return `<div class="mt-grid">
+        <section class="card mx-card full mt-verdict">${G.ring(g.causes.map((x) => ({...x, color: color[x.key]})), num(g.lost), g.lost === 1 ? "se fue" : "se fueron")}
+          <div><h2>${title}</h2><p>${text}</p><ul>${g.causes.map((x) => `<li><i class="mt-pt" style="background:${color[x.key]}"></i>${esc(x.label)}<b>${num(x.n)}</b><small>${pc(x.pct)}</small></li>`).join("")}</ul>
+          <p class="mt-note">${g.audited ? `La IA leyó ${num(g.audited)} de ${num(g.total)} charlas; las demás se clasifican por reglas (demora, largo, repetición, preguntas y fallas).` : "Se clasifica por reglas (demora, largo, repetición, preguntas y fallas). Con «Analizar todas las charlas», en Análisis y sugerencias, la IA lee cada una y el resultado es más preciso."}</p></div></section>
+        ${card("El recorrido de tus clientes", "El grosor es la cantidad de clientes. Tocá un final para leer ejemplos.", G.sankey(g.flow, lab), true)}
+        ${card("En qué momento se van", "De cada 100 clientes, cuántos siguen después de cada respuesta. No cuenta las charlas todavía en curso.", G.survival(g.survival))}
+        ${card("Qué temas hacen avanzar", "Más arriba, más avanzan. Más a la derecha, más preguntan. Círculo más grande, más clientes perdidos.", g.topics.length ? G.bubbles(g.topics) : none())}
+        ${card("Leé lo que pasó", "El último intercambio de cada charla.", `<div class="mx-filters mt-pick" id="mtPick">${[...g.causes, ...g.outcomes.filter((o) => o.key !== "silencio")].filter((x) => x.n).map((x) => `<button type="button" data-cause="${x.key}" class="${x.key === V.cause ? "on" : ""}">${esc(x.label)} (${num(x.n)})</button>`).join("")}</div><div id="mtCases">${caseList()}</div>`, true)}
+        ${card("Qué cambiar primero", "Ordenado por la cantidad de clientes que toca.", g.plan.length ? `<ol class="mt-plan">${g.plan.map((p) => `<li><b class="n">${num(p.n)}</b><div><b>${esc(p.title)}</b><p>${esc(p.why)}</p><small>Para saber si funcionó: ${esc(p.measure.charAt(0).toLowerCase() + p.measure.slice(1))}.</small></div>${p.rule ? `<button type="button" class="btn btn-ghost btn-sm" data-tolesson="plan:${p.key}">Enseñárselo</button>` : p.key === "sin_concluir" ? `<button type="button" class="btn btn-ghost btn-sm" data-t="ventas">Ver ventas</button>` : ""}</li>`).join("")}</ol>` : none("No hay nada urgente para cambiar."), true)}
+        ${st && st.steps.length ? card("La estrategia que propone la lectura de tus charlas", esc(st.diagnosis), `<ol class="mt-plan">${st.steps.map((s, i) => `<li><b class="n">${i + 1}</b><div><b>${esc(s.title)}</b>${s.when ? `<small>${esc(s.when)}</small>` : ""}<p>${esc(s.change)}</p>${s.measure ? `<small>Para saber si funcionó: ${esc(s.measure)}</small>` : ""}</div></li>`).join("")}</ol>`, true) : ""}
+        ${card("Constelación de clientes", "Cada punto es una persona. Más arriba, más mensajes escribió. Tocá uno para leer su charla.", `<div class="mt-legend"><span>${dot("ok")}Avanzó o compró</span><span>${dot("b")}Se fue tras una buena respuesta</span><span>${dot("o")}Se fue y pudimos hacerlo mejor</span><span>${dot("x")}En curso o dijo que no</span></div>${G.stars(g.cases, date)}<div id="mtOpen"></div>`, true)}
+        ${g.wins.length ? card("Lo que sí funciona", "Mensajes de Giselle que el cliente contestó, en charlas que avanzaron.", `<div class="mt-cases">${g.wins.slice(0, 6).map(pairCard).join("")}</div>`, true) : ""}
+        ${g.revived.length ? card("Seguimientos que recuperaron a un cliente", "", `<div class="mt-cases">${g.revived.map(pairCard).join("")}</div>`, true) : ""}
+      </div>`;
+    },
+    cerebro(){
+      const all = lessonsList(), pages = Math.max(1, Math.ceil(all.length / PER)); V.page %= pages;
+      const l = all.slice(V.page * PER, V.page * PER + PER), cur = all.find((x) => x.key === V.lesson);
+      return `<div class="card mt-brain"><div class="mt-brain-h"><h2>${all.length ? `${plural(all.length, "cosa", "cosas")} para enseñarle a Giselle` : "Giselle ya aprendió todo lo que había sugerido"}</h2><p>Salen de las charlas reales de este período.${all.length ? "" : " Van a aparecer más a medida que converse."}</p></div>
+        <div class="mt-stage" id="mtStage"><canvas id="mtBrain" aria-hidden="true"></canvas>
+          <div class="side">${l.filter((_, i) => i % 2 === 0).map(lessonBtn).join("")}</div><div class="side r">${l.filter((_, i) => i % 2).map(lessonBtn).join("")}</div></div>
+        ${pages > 1 ? `<div style="text-align:center;padding-bottom:18px"><button type="button" class="btn btn-ghost btn-sm" data-page>Ver otras sugerencias (${V.page + 1} de ${pages})</button></div>` : ""}</div>
+        <div id="mtLesson">${lessonPanel(cur)}</div>`;
+    },
+    ventas(){
+      const s = D.sales;
+      const li = (l, open) => l.length ? `<div class="mt-sales">${l.map((x) => `<a href="${chat(x.id)}"><b>${esc(x.name)}</b><small>${open ? "Link enviado hace " + dur(x.since) : "Comprobante recibido hace " + dur(x.since)}</small><span>${x.lastBy === "in" ? "Último mensaje, del cliente: " : "Último mensaje, nuestro: "}«${esc(x.text)}»</span>${open && x.lastBy === "in" ? `<em class="mt-tag media">Espera respuesta</em>` : !open && !x.paid ? `<em class="mt-tag">Falta confirmar el pago</em>` : ""}</a>`).join("")}</div>` : none(open ? "No hay ventas pendientes de pago." : "Todavía no llegó ningún comprobante.");
+      return `<div class="mt-grid"><section class="card mx-card full mt-verdict">${G.ring([{label: "Ventas cerradas", n: s.closed, color: G.COL.ok}, {label: "Ventas sin concluir", n: s.open, color: G.COL.x}], s.rate == null ? "—" : num(s.rate) + "%", "se cerraron")}
+          <div><h2>${plural(s.open, "venta sin concluir", "ventas sin concluir")} y ${plural(s.closed, "cerrada", "cerradas")}</h2><p>Sin concluir: se le pasó un link de PayPal y no mandó el comprobante. Cerrada: mandó una imagen o un PDF después del link, o avisó que pagó y lo adjuntó.${s.closeTime != null ? ` Entre el link y el comprobante pasan ${dur(s.closeTime)} (la mitad tarda menos).` : ""}</p><p class="mt-note">Cuenta toda la bandeja, la haya atendido Giselle o el equipo. Las charlas quedan con la etiqueta «venta sin concluir» o «venta cerrada». El sistema no mira qué dice el comprobante: antes de dar acceso, confirmá el pago en la ficha del lead.</p></div></section>
+        ${card("Sin concluir", "Son los que están más cerca de comprar.", li(s.openList, true))}${card("Cerradas", "", li(s.closedList, false))}</div>`;
+    },
     resumen(){
       const t = D.totals, tr = D.trend;
       return `<div class="mt-kpis">
@@ -95,7 +157,7 @@
         ${kpi("Fallas técnicas", pc(t.errorRate), `${plural(t.errors, "envío o respuesta falló", "envíos o respuestas fallaron")}`)}
       </div><div class="mt-grid">
         ${D.tips.length ? card("Para hacer ahora", "Sale de tus propios números.", `<div class="mt-list">${D.tips.map((x) => `<div class="mt-item"><b>${esc(x.title)}</b><p>${esc(x.why)}${x.href ? ` <a href="${x.href}" style="color:var(--yellow)">Ir</a>` : ""}</p></div>`).join("")}</div>`, true) : ""}
-        ${card("Mensajes por día", "", barsChart(D.days))}
+        ${D.days.length > 1 ? card("El pulso de las charlas", "Mensajes por día.", G.pulse(D.days, dayLbl), true) : ""}
         ${card("Respuesta por día", "Mensajes de la IA que el cliente contestó.", rateChart(D.days))}
         ${card("Hasta dónde llegan", "Porcentaje sobre los clientes atendidos. Un cliente puede saltarse pasos.", rows(D.funnel, {max: D.funnel[0].n, text: (x) => `${num(x.n)} <small>${pc(x.pct)}</small>`}))}
         ${card("Tasa de mejora", tr ? `Últimos 7 días contra los 7 anteriores${V.range !== "all" ? ", sin importar el período elegido" : ""}.` : "", tr && tr.compared ? `<p style="margin:0 0 10px;font-size:15px"><b>${tr.improved} de ${tr.compared} indicadores mejoraron</b>${tr.worse ? `, ${tr.worse} ${tr.worse === 1 ? "empeoró" : "empeoraron"}` : ""}.</p>` + table(["Indicador", "Antes", "Ahora", "Cambio"], tr.items.map((i) => `<tr><td>${i.label}</td><td class="r">${val(i, i.before)}</td><td class="r">${val(i, i.now)}</td><td class="r">${delta(i)}</td></tr>`).join("")) + (tr.small ? `<p class="mt-note">Hay menos de 10 clientes nuevos en una de las dos semanas: tomalo como orientación.</p>` : "") : none("Se calcula cuando hay más de una semana de actividad."))}
@@ -109,7 +171,7 @@
       const c = D.clients, t = D.totals;
       return `<div class="mt-grid">
         ${card("Cuánto tardan en contestar", `Mitad de las respuestas: ${dur(t.clientDelay)} o menos. Promedio: ${dur(t.clientAvg)}.`, rows(c.delays, {cl: 1, text: (x) => `${num(x.n)} <small>${pc(t.answered ? (x.n / t.answered) * 100 : null)}</small>`}))}
-        ${card("Cuándo escriben", "Más intenso, más mensajes. Hora del centro de México.", heat(c.heat))}
+        ${card("Cuándo escriben", "Más intenso, más mensajes. Hora del centro de México.", G.clock(c.heat))}
         ${card("De qué hablan", "Clientes que tocaron cada tema y cuántos de ellos avanzaron. Se detecta por palabras.", c.topics.length ? table(["Tema", "Clientes", "Avanzan"], c.topics.map((x) => `<tr><td>${esc(x.label)}</td><td class="r">${num(x.n)} · ${pc(x.share)}</td><td class="r">${pc(x.advance)}</td></tr>`).join("")) : none())}
         ${card("Frenos para avanzar", "Objeciones que escribieron.", c.objections.length ? `<div class="mt-list">${c.objections.map((o) => `<details class="mt-item"><summary><b>${esc(o.label)}</b><span class="mt-tag">${plural(o.n, "cliente", "clientes")} · ${pc(o.share)}</span></summary>${samples(o.samples)}</details>`).join("")}</div>` : none("Nadie planteó una objeción clara."))}
         ${card("Dónde se enfrían", `${plural(D.drop.total, "charla quedó", "charlas quedaron")} sin respuesta del cliente por más de 24 h (${pc(D.drop.share)}).`, D.drop.total ? rows(D.drop.byTurn, {cl: 1}) + `<h4>Lo último que recibieron, sin contar seguimientos</h4>` + rows(D.drop.byContent, {cl: 1}) : none("Ninguna."))}
@@ -120,14 +182,14 @@
     },
     funciona(){
       const p = D.performance, t = D.totals;
-      return `<p class="ag-intro" style="margin-bottom:16px">De cada 100 mensajes de la IA, cuántos contestó el cliente. No cuentan los que tienen menos de 24 h sin respuesta ni los que siguió una persona. Los grupos con menos de 10 mensajes se ven atenuados. Que dos cosas ocurran juntas no prueba que una cause la otra.</p><div class="mt-grid">
-        ${card("Por tipo de mensaje", "", rateRows(p.kind))}
-        ${card("Voz o texto", "", rateRows(p.format))}
-        ${card("Por largo", "Sin contar la bienvenida.", rateRows(p.length))}
-        ${card("Con o sin pregunta", "", rateRows(p.question))}
-        ${card("Según lo que dice", "", rateRows(p.content))}
-        ${card("Según cuánto tardó la IA", "", rateRows(p.speed))}
-        ${card("Según la hora", "", rateRows(p.hour))}
+      return `<p class="ag-intro" style="margin-bottom:16px">De cada 100 mensajes de la IA, cuántos contestó el cliente. No cuentan los que tienen menos de 24 h sin respuesta ni los que siguió una persona. Los grupos con menos de 10 mensajes se ven atenuados. La línea marca el promedio general y el punto, cada grupo. Tocá uno para leer mensajes reales que el cliente contestó y que no. Que dos cosas ocurran juntas no prueba que una cause la otra.</p><div class="mt-grid">
+        ${card("Por tipo de mensaje", "", G.dots(p.kind, t.responseRate))}
+        ${card("Voz o texto", "", G.dots(p.format, t.responseRate))}
+        ${card("Por largo", "Sin contar la bienvenida.", G.dots(p.length, t.responseRate))}
+        ${card("Con o sin pregunta", "", G.dots(p.question, t.responseRate))}
+        ${card("Según lo que dice", "", G.dots(p.content, t.responseRate))}
+        ${card("Según cuánto tardó la IA", "", G.dots(p.speed, t.responseRate))}
+        ${card("Según la hora", "", G.dots(p.hour, t.responseRate))}
         ${card("Seguimientos automáticos", "Mensajes a clientes que dejaron de responder.", `<div class="mt-kpis" style="margin:0">${kpi("Clientes con seguimiento", num(t.followed))}${kpi("Volvieron a escribir", num(t.revived), pc(t.revivedRate))}</div>`)}
       </div>`;
     },
@@ -168,6 +230,7 @@
       return card("Charla por charla", `Tocá una para abrirla.${D.totals.convs > D.convs.length ? ` Se muestran las últimas ${D.convs.length}.` : ""}`, `<div class="mx-row" style="margin-bottom:12px"><input class="input" id="mtQ" type="search" placeholder="Buscar por nombre" aria-label="Buscar por nombre" value="${esc(V.q)}" style="flex:1;min-width:180px"><select class="input" id="mtSt" aria-label="Estado" style="width:auto"><option value="">Todos los estados</option>${states.map((s) => `<option${s === V.st ? " selected" : ""}>${esc(s)}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" id="mtCsv">Descargar CSV</button></div><div id="mtConvs"></div>`, true);
     },
   };
+  const lessonBtn = (l, i) => `<button type="button" data-lesson="${esc(l.key)}" class="${l.key === V.lesson ? "on" : ""}" style="--i:${i}" aria-pressed="${l.key === V.lesson}"><small>${esc(l.area)}</small>${esc(l.title)}</button>`;
   const evolution = (l) => table(["Período", "Clientes", "Contestan", "Por mensaje", "Avanzan", "Demora cliente", "Demora IA", "Fallas"], l.map((w) => `<tr><td><b>${esc(w.label)}</b><br><small class="muted">desde ${date(w.from)}</small></td><td class="r">${num(w.convs)}</td><td class="r">${pc(w.contactRate)}</td><td class="r">${pc(w.responseRate)}</td><td class="r">${pc(w.advanceRate)}</td><td class="r">${dur(w.clientDelay)}</td><td class="r">${dur(w.aiDelay)}</td><td class="r">${pc(w.errorRate)}</td></tr>`).join(""));
 
   const shown = () => D.convs.filter((c) => (!V.st || c.state === V.st) && (!V.q || c.name.toLowerCase().includes(V.q.toLowerCase())));
@@ -208,6 +271,7 @@
       q("mtSt").onchange = (e) => { V.st = e.target.value; paintConvs(); };
       q("mtCsv").onclick = csv;
     }
+    if(q("mtBrain")) G.brain(q("mtBrain"), q("mtStage"));
     if(q("mtHist")) q("mtHist").onclick = async () => { try{ H0 = await api.post("/metrics/history"); H0.running = true; paint(); }catch(e){ K().fail(e); } };
     if(q("mtRun")) q("mtRun").onclick = async () => { try{ R = await api.post("/metrics/report"); paint(); }catch(e){ K().fail(e); } };
     if(q("mtWeekly")) q("mtWeekly").onchange = async (e) => { const on = e.target.checked; try{ await api.put("/metrics/weekly", {on}); R.weekly = on; }catch(err){ e.target.checked = !on; K().fail(err); } };
@@ -233,6 +297,41 @@
     box.onpointerleave = hide;
     box.onclick = async (e) => {
       hide();
+      const at = (s) => e.target.closest("[" + s + "]"), $q = (s) => box.querySelector(s);
+      const cause = at("data-cause") || at("data-pick"), dotEl = at("data-case"), les = at("data-lesson"), learn = at("data-learn"), skip = at("data-skip");
+      const pickLesson = (key) => { const l = lessonsList(); V.lesson = key; V.tab = "cerebro"; V.page = Math.max(0, Math.floor(l.findIndex((x) => x.key === key) / PER)); paint(); $q("#mtLesson").scrollIntoView({block: "nearest", behavior: "smooth"}); };
+      if(cause){
+        let k = cause.dataset.cause || cause.dataset.pick; if(k === "silencio") k = "bien";
+        V.cause = k; V.touched = true; V.more = 6; box.querySelectorAll("#mtPick button").forEach((b) => b.classList.toggle("on", b.dataset.cause === k)); $q("#mtCases").innerHTML = caseList();
+        if(cause.dataset.pick) $q("#mtPick").scrollIntoView({block: "start", behavior: "smooth"});
+        return;
+      }
+      if(at("data-more")){ V.more += 12; $q("#mtCases").innerHTML = caseList(); return; }
+      if(dotEl){ box.querySelectorAll(".star.on").forEach((s) => s.classList.remove("on")); dotEl.classList.add("on"); $q("#mtOpen").innerHTML = `<div class="mt-cases" style="margin-top:14px">${caseCard(D.diagnosis.cases.find((c) => c.id === dotEl.dataset.case))}</div>`; return; }
+      if(at("data-page")){ V.page++; V.lesson = null; paint(); return; }
+      if(at("data-tolesson")) return pickLesson(at("data-tolesson").dataset.tolesson);
+      if(at("data-fromcase")){
+        const c = D.diagnosis.cases.find((x) => x.id === at("data-fromcase").dataset.fromcase);
+        V.custom = {key: "caso:" + c.id, area: "Un caso real", title: "Qué hacer en un caso como este", why: "Contale a Giselle cómo lo resolverías vos.", rule: c.better || "", need: "¿Qué convenía hacer?", ids: [c.id], context: c.client ? "Cuando un cliente escribe algo como «" + c.client.slice(0, 200) + "»: " : ""};
+        return pickLesson(V.custom.key);
+      }
+      if(les){
+        V.lesson = les.dataset.lesson;
+        box.querySelectorAll("[data-lesson]").forEach((b) => { b.classList.toggle("on", b === les); b.setAttribute("aria-pressed", b === les); });
+        $q("#mtLesson").innerHTML = lessonPanel(lessonsList().find((l) => l.key === V.lesson)); $q("#mtLesson").scrollIntoView({block: "nearest", behavior: "smooth"}); return;
+      }
+      if(learn || skip){
+        const btn = learn || skip, key = btn.dataset.learn || btn.dataset.skip, l = lessonsList().find((x) => x.key === key), text = $q("#mtTeach").value.trim();
+        if(learn && text.length < 8) return K().fail("Escribí qué tiene que aprender Giselle.");
+        btn.disabled = true; const was = btn.textContent; btn.textContent = learn ? "Enseñando…" : "…";
+        try{
+          const out = await api.post("/metrics/lesson", learn ? {key, text: (l.context || l.title + ": ") + text} : {key, dismiss: true});
+          if(learn) K().ok("Giselle lo aprendió", "Quedó en Agente IA → Qué sabe: «" + out.title + "». Ahí lo podés editar o borrar.");
+          if(V.custom && V.custom.key === key) V.custom = null;
+          D.diagnosis.lessons = D.diagnosis.lessons.filter((x) => x.key !== key); V.lesson = null; delete V.text[key]; if(V.tab === "cerebro") paint();
+        }catch(err){ btn.disabled = false; btn.textContent = was; K().fail(err); }
+        return;
+      }
       const r = e.target.closest("[data-r]"), t = e.target.closest("[data-t]"), go = e.target.closest("tr[data-go]"), teach = e.target.closest("[data-teach]");
       if(t){ V.tab = t.dataset.t; paint(); }
       else if(r || e.target.id === "mtFresh"){
@@ -249,6 +348,9 @@
         catch(err){ teach.disabled = false; teach.textContent = "Enseñárselo"; K().fail(err); }
       }
     };
+    // lo escrito en una lección no se pierde si la pantalla se vuelve a dibujar
+    box.oninput = (e) => { if(e.target.id === "mtTeach") V.text[V.lesson] = e.target.value; };
+    box.onkeydown = (e) => { if((e.key === "Enter" || e.key === " ") && e.target.matches("g[data-pick]")){ e.preventDefault(); e.target.dispatchEvent(new MouseEvent("click", {bubbles: true})); } };
     // mientras corre el análisis se actualiza solo
     api.every(async () => {
       if(H0 && H0.running && box.isConnected){
@@ -259,7 +361,8 @@
       const n = await api.get("/metrics/report").catch(() => null);
       if(!n) return;
       const ended = R.running && !n.running; R = n;
-      if(V.tab === "analisis" || (ended && V.tab === "errores")) paint();
+      if(ended) await load(true).catch(() => {});
+      if(V.tab === "analisis" || (ended && V.tab !== "cerebro")) paint();
     }, 4000);
   }
   window.AdminMetricas = {render};

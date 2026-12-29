@@ -101,11 +101,11 @@
   /* =====================================================
      BANDEJA
      ===================================================== */
-  const FILTERS = [["all", "Abiertas"], ["unread", "Sin leer"], ["handoff", "Piden asesor"], ["mine", "Mías"], ["hot", "🔥 Calientes"], ["nolead", "Sin lead"], ["ai", "Con IA"], ["ig", "Instagram"], ["done", "Resueltas"]];
+  const FILTERS = [["all", "Abiertas"], ["unread", "Sin leer"], ["handoff", "Piden asesor"], ["mine", "Mías"], ["hot", "🔥 Calientes"], ["nolead", "Sin lead"], ["ai", "Con IA"], ["sale", "💳 Ventas sin concluir"], ["sold", "✅ Ventas cerradas"], ["ig", "Instagram"], ["done", "Resueltas"]];
   function listFilter(){
     const f = {
       all: "status = 'open'", unread: "unread > 0", handoff: "handoff = true && status = 'open'",
-      mine: pb.filter("assignee = {:u}", {u: pb.authStore.record.id}), hot: "level = 'caliente'", nolead: "lead = '' && status = 'open'", ai: "ai_mode = 'on'", ig: "platform = 'instagram'", done: "status = 'done'",
+      mine: pb.filter("assignee = {:u}", {u: pb.authStore.record.id}), hot: "level = 'caliente'", nolead: "lead = '' && status = 'open'", ai: "ai_mode = 'on'", sale: "tags ~ 'venta sin concluir'", sold: "tags ~ 'venta cerrada'", ig: "platform = 'instagram'", done: "status = 'done'",
     }[S.filter] || "";
     const q = S.q.trim();
     const qf = q ? pb.filter("(name ~ {:q} || phone ~ {:q} || username ~ {:q} || last_text ~ {:q})", {q}) : "";
@@ -572,6 +572,7 @@
       pb.collection("wa_conversations").getFullList({filter: "lead != ''", fields: "id,lead,level,summary,next_followup,assignee,last_at,unread"}).catch(() => []),
       get("/tasks").catch(() => []),
     ]);
+    const [saleN, soldN] = await Promise.all(["venta sin concluir", "venta cerrada"].map((t) => pb.collection("wa_conversations").getList(1, 1, {filter: pb.filter("tags ~ {:t}", {t}), fields: "id"}).then((r) => r.totalItems).catch(() => 0)));
     const byLead = new Map(convs.map((c) => [c.lead, c]));
     const tasksBy = new Map();
     for(const t of tasks){ const k = t.lead || t.expand?.conversation?.lead; if(k) tasksBy.set(k, (tasksBy.get(k) || 0) + 1); }
@@ -582,6 +583,7 @@
         <div class="mx-filters" id="ppSrc">${[["", "Todos"], ["chat", "De WhatsApp / IG"], ["web", "De la landing"]].map(([v, l]) => `<button data-v="${v}" class="${PS.src === v ? "on" : ""}">${l}</button>`).join("")}</div>
       </div>
       ${today.length ? `<div class="card mx-today"><b>📋 Tareas para hoy (${today.length})</b>${today.slice(0, 8).map((t) => `<a href="#/mensajes/bandeja?c=${t.conversation}" class="mx-today-i"><span>${esc(t.title)}</span><small>${esc(t.expand?.conversation?.name || "")} · ${dueLabel(t.due)}</small></a>`).join("")}</div>` : ""}
+      ${saleN || soldN ? `<div class="card mx-today"><b>Ventas en las charlas</b><a href="#/mensajes/bandeja" class="mx-today-i" data-sale="sale"><span>💳 Ventas sin concluir: ${saleN}</span><small>Tienen el link de PayPal, falta el comprobante</small></a><a href="#/mensajes/bandeja" class="mx-today-i" data-sale="sold"><span>✅ Ventas cerradas: ${soldN}</span><small>Mandaron el comprobante</small></a></div>` : ""}
       <div class="mx-kanban" id="ppBoard">${PIPE.map(([st, label]) => {
         const items = leads.items.filter((l) => (l.status || "nuevo") === st);
         return `<section class="mx-col" data-st="${st}"><header><b>${label}</b><span>${items.length}</span></header><div class="mx-col-b">${items.map((l) => {
@@ -599,6 +601,7 @@
     let t;
     $("ppQ").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { PS.q = e.target.value; renderPipeline(body); }, 300); };
     $("ppSrc").onclick = (e) => { const b = e.target.closest("button[data-v]"); if(b){ PS.src = b.dataset.v; renderPipeline(body); } };
+    body.querySelectorAll("[data-sale]").forEach((b) => { b.onclick = () => { S.filter = b.dataset.sale; }; });
     const board = $("ppBoard");
     let drag = null;
     board.addEventListener("dragstart", (e) => { drag = e.target.closest("[data-l]"); drag?.classList.add("drag"); });
@@ -1276,13 +1279,39 @@
   const LEAD_ST = [["", "Todos los estados"], ["nuevo", "Nuevos"], ["contactado", "Contactados"], ["en_checkout", "En checkout (sin pagar)"], ["pagado", "Pagados"], ["descartado", "Descartados"]];
   const INS_ST = [["", "Todos los estados"], ["nuevo", "Nuevas"], ["contactado", "Contactadas"], ["por_validar", "Por validar"], ["pagado", "Pagadas"], ["acceso", "Con acceso"]];
 
+  // Alertas al WhatsApp del equipo: un cliente pidió precio y hay que atenderlo
+  function alertsCard(al){
+    const c = al.cfg;
+    return `<div class="card mx-card" style="margin-bottom:18px"><div class="mx-opt" style="border:0;padding-top:0"><div><h3 style="margin:0"><span class="ic">🚨</span>Alertas al WhatsApp del equipo</h3><small>Giselle te escribe cuando un cliente necesita que lo atiendas, con lo que dijo y el enlace a la charla.</small></div>${sw("alOn", c.enabled)}</div>
+      <div class="mx-row"><label class="field" style="flex:2;min-width:240px"><span>Celulares que reciben la alerta, con código de país y separados por coma</span><input class="input" id="alPhones" inputmode="tel" placeholder="Ej: 52 33 1234 5678" value="${esc(c.phones.map((p) => "+" + p).join(", "))}"></label>
+        <label class="field"><span>Recordar si nadie atendió (minutos, 0 = no)</span><input class="input" type="number" min="0" max="240" id="alMin" value="${c.remind}"></label></div>
+      ${Object.entries(al.kinds).map(([k, l]) => `<div class="mx-opt"><div><b>${esc(l)}</b></div>${sw("al_" + k, c.kinds[k], 1)}</div>`).join("")}
+      <p class="sub" style="margin-top:12px">Las alertas salen desde el número de InnovaFit${al.own ? " (" + esc(al.own) + ")" : ""}, así que tienen que llegar a otro celular: WhatsApp no deja que un número se escriba a sí mismo. Para recibirlas ya, mandá un «hola» desde ese celular al WhatsApp de InnovaFit: abre 24 h de mensajes. Pasado ese tiempo se usa la plantilla «Alerta al equipo», que Meta tiene que aprobar.</p>
+      <div class="mx-row"><button class="btn btn-primary btn-sm" id="alSave">Guardar alertas</button><button class="btn btn-ghost btn-sm" id="alTest"${c.phones.length ? "" : " disabled"}>Enviar una prueba</button></div>
+      ${al.log.length ? `<details style="margin-top:14px"><summary style="cursor:pointer;font-size:13.5px">Últimas alertas</summary>${al.log.map((l) => `<div class="mx-opt"><div><b>${esc(l.name || "")}</b><small>${K().fmtDateTime(l.created)} · a +${esc(l.phone)}${l.ok ? "" : " · " + esc(l.detail)}</small></div><span class="badge ${l.ok ? "good" : "bad"}">${l.ok ? "enviada" : "error"}</span></div>`).join("")}</details>` : ""}</div>`;
+  }
+  function bindAlerts(body){
+    const save = async () => {
+      const kinds = Object.fromEntries([...body.querySelectorAll("[id^=al_]")].map((x) => [x.id.slice(3), x.checked]));
+      const r = await put("/alerts", {enabled: $("alOn").checked, phones: $("alPhones").value.split(/[,;]+/).map((x) => x.trim()).filter(Boolean), remind: +$("alMin").value, kinds});
+      const t = r.saved.template;
+      if(/^ERROR/.test(t)) K().fail("Las alertas quedaron guardadas, pero Meta no aceptó la plantilla: " + t.slice(7) + ". Mientras tanto salen solo a los celulares que escribieron en las últimas 24 h.");
+      else ok(r.saved.enabled ? "Alertas encendidas" : "Alertas guardadas", t === "PENDING" ? "Meta está revisando la plantilla." : undefined);
+      renderReach(body);
+    };
+    $("alSave").onclick = (e) => busy(e.currentTarget, () => save().catch(fail));
+    $("alOn").onchange = (e) => { const x = e.target; save().catch((err) => { x.checked = !x.checked; fail(err); }); };
+    $("alTest").onclick = (e) => busy(e.currentTarget, async () => { try{ const r = await post("/alerts/test"); const bad = r.filter((x) => !x.ok); bad.length ? fail(bad.map((x) => "+" + x.phone + ": " + x.detail).join(" · ")) : ok("Prueba enviada", "Revisá el WhatsApp del celular que cargaste."); }catch(err){ fail(err); } });
+  }
+
   async function renderReach(body){
-    const d = await get("/reach");
+    const [d, al] = await Promise.all([get("/reach"), get("/alerts").catch(() => null)]);
     const c = d.cfg;
     const bc = d.broadcast;
     body.innerHTML = `
       <div class="mx-hero ${c.enabled ? "" : "off"}"><div class="grow"><h2>${c.enabled ? "Avisos automáticos encendidos" : "Avisos automáticos apagados"}</h2>
         <p>Cada 10 minutos InnovaFit le escribe solo a quien lo necesita, una única vez por caso. Si la charla tiene la ventana de 24 h abierta va como texto; si no, con la plantilla aprobada por Meta.</p></div>${sw("rcOn", c.enabled)}</div>
+      ${al ? alertsCard(al) : ""}
       <div class="mx-grid">
         <div class="card mx-card"><h3><span class="ic">🔔</span>Qué avisa</h3><p class="sub">Elegí los avisos automáticos.</p>
           ${Object.entries(d.kinds).map(([k, l]) => `<div class="mx-opt"><div><b>${esc(l)}</b><small>Plantilla: ${esc((d.templates.find((t) => t.key === k) || {}).label || "")}</small></div>${sw("rk_" + k, c.kinds[k], 1)}</div>`).join("")}
@@ -1311,6 +1340,7 @@
           </tbody></table></div></div>
       </div>`;
 
+    if(al) bindAlerts(body);
     const cfgNow = () => ({enabled: $("rcOn").checked, kinds: Object.fromEntries(Object.keys(d.kinds).map((k) => [k, $("rk_" + k).checked])), checkoutHours: +$("rcH").value, hours: {from: $("rcFrom").value, to: $("rcTo").value}});
     $("rcOn").onchange = async () => { try{ await put("/reach", cfgNow()); ok($("rcOn").checked ? "Avisos encendidos" : "Avisos apagados"); renderReach(body); }catch(err){ fail(err); } };
     $("rcSave").onclick = (e) => busy(e.currentTarget, async () => { try{ await put("/reach", cfgNow()); ok("Guardado"); }catch(err){ fail(err); } });
