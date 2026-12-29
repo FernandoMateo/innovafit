@@ -5,7 +5,7 @@
   const {esc, errMsg} = UI;
   const K = () => window.AdminKit;
   const V = {range: "all", tab: "resumen", q: "", st: ""};
-  let api, box, D, R;
+  let api, box, D, R, H0;
 
   /* ---------- formato ---------- */
   const MIN = 6e4, H = 36e5, DAY = 864e5;
@@ -102,6 +102,7 @@
         ${card("Semana a semana", "Desde que se activó la IA. La respuesta de los últimos días puede subir: a esos clientes todavía les quedan horas para contestar.", evolution(D.weeks.map((w, i) => ({...w, label: "Semana " + (i + 1) + (w.partial ? " (en curso)" : "")}))), true)}
         ${D.eras.length > 1 ? card("Antes y después de cada cambio", "Cómo le fue a cada versión de Giselle.", evolution(D.eras), true) : ""}
         ${card("Costo de la IA", "Consumo de Claude del agente. No incluye la voz (ElevenLabs) ni WhatsApp.", `<div class="mt-kpis" style="margin:0">${kpi("Total", usd(D.cost.usd), plural(D.cost.calls, "consulta", "consultas"))}${kpi("Por cliente atendido", usd(D.cost.perConv))}${kpi("Por cliente que avanza", usd(D.cost.perAdvance))}${kpi("Texto convertido en voz", num(D.cost.voiceChars), "caracteres, aproximado")}</div>`, true)}
+        ${source()}
       </div>`;
     },
     clientes(){
@@ -184,11 +185,21 @@
   }
 
   /* ---------- pantalla ---------- */
+  const SRC = [["client", "Mensajes de clientes"], ["ai", "La IA"], ["team", "El equipo, desde el panel"], ["phone", "El equipo, desde el celular"], ["zernio", "Desde Zernio"], ["auto", "Flujos y avisos automáticos"]];
+  // Qué se leyó y de dónde salió cada mensaje, con el botón para completar el histórico.
+  function source(){
+    const s = D.sources || {}, h = H0 || {}, l = h.last;
+    const pctDone = h.total ? Math.round((h.done / h.total) * 100) : 0;
+    return card("Histórico leído", s.messages ? `${plural(s.messages, "mensaje", "mensajes")} de ${plural(s.convs, "charla", "charlas")}, desde el ${date(s.first, {day: "numeric", month: "long", year: "numeric"})}. Las charlas que borraste no se cuentan.` : "Todavía no hay mensajes guardados en la bandeja.",
+      (s.messages ? rows(SRC.map(([k, label]) => ({label, n: s[k] || 0})).filter((x) => x.n), {text: (x) => `${num(x.n)} <small>${pc((x.n / s.messages) * 100)}</small>`}) : "") +
+      `<div class="mt-tools"><button class="btn btn-ghost btn-sm" id="mtHist"${h.running ? " disabled" : ""}>${h.running ? "Leyendo…" : "Leer todo el histórico"}</button><small class="muted">${h.running ? `${num(h.done)} de ${num(h.total)} charlas, ${plural(h.added, "mensaje nuevo", "mensajes nuevos")}. Podés salir de esta pantalla, sigue solo.` : l && l.finishedAt ? `Última lectura completa: ${dt(l.finishedAt)} · se agregaron ${plural(l.added, "mensaje que faltaba", "mensajes que faltaban")}${l.failed ? ` y ${plural(l.failed, "charla no se pudo", "charlas no se pudieron")} leer` : ""}.` : "Trae de Zernio los mensajes que falten en cada charla."}</small></div>` +
+      (h.running ? `<div class="mx-progress"><i style="width:${pctDone}%"></i></div>` : "") + (h.error && !h.running ? `<p class="error-msg">No se pudo completar la lectura: ${esc(h.error)}</p>` : ""), true);
+  }
   function paint(){
     if(!box.isConnected) return;
     box.innerHTML = `<div class="mt"><div class="mt-bar"><div class="mx-filters mt-range" id="mtRange">${[["all", "Desde el inicio"], ["30", "30 días"], ["14", "14 días"], ["7", "7 días"]].map(([k, l]) => `<button type="button" data-r="${k}" class="${k === V.range ? "on" : ""}">${l}</button>`).join("")}</div>
       <span class="muted">${D.empty ? "" : `IA activa desde el ${date(D.since, {day: "numeric", month: "long", year: "numeric"})} · actualizado ${new Date(D.generatedAt).toLocaleTimeString("es-MX", {timeZone: D.tz, hour: "2-digit", minute: "2-digit"})}`} <button class="btn btn-ghost btn-sm" id="mtFresh">Actualizar</button></span></div>
-      ${D.empty ? `<div class="card mx-setup"><h2>Todavía no hay charlas de la IA</h2><p>Cuando el agente responda su primer mensaje, acá vas a ver cómo le va.</p><a class="btn btn-primary" href="#/mensajes/agente">Ir a Agente IA</a></div>`
+      ${D.empty ? `<div class="card mx-setup"><h2>Todavía no hay charlas de la IA</h2><p>Cuando el agente responda su primer mensaje, acá vas a ver cómo le va.</p><a class="btn btn-primary" href="#/mensajes/agente">Ir a Agente IA</a></div><div class="mt-grid" style="margin-top:18px">${source()}</div>`
         : `<nav class="mx-filters mt-tabs" id="mtTabs">${TABS.map(([k, l]) => `<button type="button" data-t="${k}" class="${k === V.tab ? "on" : ""}">${l}</button>`).join("")}</nav><div id="mtView">${!D.totals.convs && V.tab !== "analisis" ? card("Sin charlas nuevas", "", none("La IA no empezó ninguna charla en este período. Elegí uno más largo.")) : VIEW[V.tab]()}</div>`}</div>`;
     const q = (id) => box.querySelector("#" + id);
     if(q("mtConvs")){
@@ -197,6 +208,7 @@
       q("mtSt").onchange = (e) => { V.st = e.target.value; paintConvs(); };
       q("mtCsv").onclick = csv;
     }
+    if(q("mtHist")) q("mtHist").onclick = async () => { try{ H0 = await api.post("/metrics/history"); H0.running = true; paint(); }catch(e){ K().fail(e); } };
     if(q("mtRun")) q("mtRun").onclick = async () => { try{ R = await api.post("/metrics/report"); paint(); }catch(e){ K().fail(e); } };
     if(q("mtWeekly")) q("mtWeekly").onchange = async (e) => { const on = e.target.checked; try{ await api.put("/metrics/weekly", {on}); R.weekly = on; }catch(err){ e.target.checked = !on; K().fail(err); } };
   }
@@ -206,7 +218,7 @@
   async function render(body, tools){
     api = tools; box = body;
     box.innerHTML = `<div class="mx-empty"><div class="spinner" style="margin:0 auto 12px"></div>Calculando las métricas…</div>`;
-    [, R] = await Promise.all([load(), api.get("/metrics/report").catch(() => null)]);
+    [, R, H0] = await Promise.all([load(), api.get("/metrics/report").catch(() => null), api.get("/metrics/history").catch(() => null)]);
     if(!box.isConnected) return;
     paint();
     let tip;
@@ -239,6 +251,10 @@
     };
     // mientras corre el análisis se actualiza solo
     api.every(async () => {
+      if(H0 && H0.running && box.isConnected){
+        const h = await api.get("/metrics/history").catch(() => null);
+        if(h){ H0 = h; if(!h.running) await load(true).catch(() => {}); if(D.empty || V.tab === "resumen" || !h.running) paint(); }
+      }
       if(!R || !R.running || !box.isConnected) return;
       const n = await api.get("/metrics/report").catch(() => null);
       if(!n) return;
